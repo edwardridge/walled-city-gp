@@ -1,0 +1,19 @@
+{
+  "name": "walled-city-gp",
+  "version": "1.0.0",
+  "description": "Walled City Grand Prix: a cartoon Derry kart racer with an online room on Cloudflare",
+  "scripts": {
+    "dev": "wrangler dev",
+    "check": "node scripts/check.mjs",
+    "test": "node --test --test-concurrency=1 --test-timeout=60000 test/*.test.mjs",
+    "deploy": "wrangler deploy --env=\"\"",
+    "deploy:staging": "wrangler deploy --env staging"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}
