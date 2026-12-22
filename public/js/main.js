@@ -3,19 +3,21 @@ import * as THREE from '../lib/three.module.min.js';
 import { buildTrack, SPACING } from './track.js';
 import { buildWorld } from './world.js';
 import { CARS, CAR_KEYS, buildCar } from './cars.js';
-import { ITEMS, ITEM_KEYS, ICONS, pickItem, makeBoxMesh, makeSpill, makeCannonball, makeCloud, makeShield } from './items.js';
+import { ITEMS, ITEM_KEYS, ICONS, pickItem, makeBoxMesh, makeSpill, makeCannonball, makeSpud, makeCloud, makeShield } from './items.js';
 import * as SND from './audio.js';
 import * as NET from './net.js';
 import { textTex } from './world.js';
+import { buildBand } from './band.js';
 
 const LAPS = 3, G = 24;
+const SPUDS = 2;            // spud gun shots, topped up every lap
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, .5, 4000);
-let track, world, N, P, T, R, W, Y, YP, LO;
+let track, world, band, N, P, T, R, W, Y, YP, LO;
 
 // ---------- game state ----------
 const game = {
@@ -23,9 +25,9 @@ const game = {
   car: 'mercedes', racers: [], player: null,
   t: 0, count: 0, finishOrder: [], lastName: -1, auto: false, muted: false,
   cannonTimer: 5, menuT: 0, msgT: 0,
-  boxes: [], spills: [], balls: [],
+  boxes: [], spills: [], balls: [], spuds: [],
 };
-const input = { left: false, right: false, brake: false };
+const input = { left: false, right: false, brake: false, gas: false, fire: false };
 const VMAX = {}, VMAXL = {};
 
 // ---------- helpers ----------
@@ -67,7 +69,7 @@ function makeRacer(key, isPlayer, slot) {
   const r = {
     key, spec, model, isPlayer, name: isPlayer ? 'You' : spec.name, hw: model.width / 2,
     x: 0, z: 0, y: 0, vy: 0, air: false, heading: 0, speed: 0, vx: 0, vz: 0, vl: 0, w: 0, yawKick: 0, idx: 0, bk: -1, lat: 0, lon: 0,
-    lap: 0, half: true, steerAxis: 0, in: { steer: 0, brake: false }, slideTime: 0, sliding: 0,
+    lap: 0, half: true, steerAxis: 0, in: { steer: 0, brake: false, gas: false }, spuds: SPUDS, spudWait: 0, spudSafe: 0, slideTime: 0, sliding: 0,
     boost: 0, rocket: 0, pastie: 0, rain: 0, shield: 0, spin: 0, knock: 0, roll: 0, rollItem: null, item: null,
     finished: false, finishTime: 0, lapTimes: [], lapStart: 0, wrong: 0, stuck: 0,
     skill: isPlayer ? 1 : [.95, .975][slot % 2], seed: slot * 2.3 + 1, avoid: 0, lastPad: -1, squash: 0, skidAcc: 0, wheelSpin: 0,
@@ -140,6 +142,7 @@ function drive(r, dt) {
   r.steerAxis += (steer - r.steerAxis) * Math.min(1, dt * 24);
   for (const k of ['boost', 'rocket', 'pastie', 'rain', 'spin', 'knock']) if (r[k] > 0) r[k] -= dt;
   if (r.shield > 0) r.shield -= dt;
+  r.spudWait -= dt; r.spudSafe -= dt;
 
   const fx = Math.sin(r.heading), fz = Math.cos(r.heading), rx = -fz, rz = fx;
   let vf = r.vx * fx + r.vz * fz, vl = r.vx * rx + r.vz * rz;
@@ -154,10 +157,13 @@ function drive(r, dt) {
     if (spun) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 12 * dt);
     else if (brake && !hand) vf -= Math.min(vf > 0 ? vf : 0, 26 * dt);
     else if (hand) vf -= 6 * dt;
+    else if (!r.in.gas) vf -= Math.sign(vf) * Math.min(Math.abs(vf), (2.5 + Math.abs(vf) * .12) * dt);      // off the pedal: roll to a stop
     else if (vf < top) vf += spec.accel * Math.max(.12, 1 - vf / top) * 1.25 * dt;
     if ((r.boost > 0 || r.rocket > 0) && !brake && !spun) vf += (r.rocket > 0 ? 30 : 22) * dt;
     if (vf > top) vf -= (vf - top) * 1.6 * dt;
+    const was = vf;
     vf -= G * slopeAhead(r) * .55 * dt;                 // uphill slows you, downhill speeds you up
+    if (!r.in.gas && was >= 0 && vf < 0) vf = 0;        // don't roll backwards down a hill
     // tyres: lateral sliding is scrubbed off, but only as fast as the grip allows
     const mu = spec.mu * (hand ? 1.1 : 1) * (r.knock > 0 ? .4 : 1) * (r.pastie > 0 ? 1.3 : 1) * (r.rain > 0 ? .75 : 1) * (spun ? .25 : 1);
     vl += clamp(-vl * Math.min(1, 24 * dt), -mu * dt, mu * dt);
@@ -235,7 +241,7 @@ function drive(r, dt) {
   if (racing) {
     const fwd = fx * T[g].x + fz * T[g].z;
     r.wrong = fwd < -.25 && r.speed > 2 && !spun ? r.wrong + dt : 0;
-    r.stuck = r.speed < 1.5 && game.mode === 'race' && !r.finished && !spun ? r.stuck + dt : 0;
+    r.stuck = r.speed < 1.5 && r.in.gas && game.mode === 'race' && !r.finished && !spun ? r.stuck + dt : 0;
     if (r.stuck > 3 || r.wrong > (r.isPlayer ? 6 : 1.5)) rescue(r);
   }
 }
@@ -249,7 +255,7 @@ function rescue(r) {
 function crossLine(r) {
   r.half = false; r.takeLower = Math.random() < .5;
   if (r.lap >= 1) r.lapTimes.push(game.t - r.lapStart);
-  r.lapStart = game.t; r.lap++;
+  r.lapStart = game.t; r.lap++; r.spuds = SPUDS;
   if (r.lap > LAPS && !r.finished) {
     r.finished = true; r.finishTime = game.t; game.finishOrder.push(r);
     if (r.isPlayer && game.online) { NET.send({ t: 'finish' }); onlineFinished(); }
@@ -339,7 +345,7 @@ function aiDrive(r, dt) {
   r.in.steer = clamp(-angDiff(want, r.heading) * 3.4 - r.w * .25, -1, 1);
   const kk = clamp(mine + 3, 0, LO.M - 1);
   const v = (r.bk >= 0 || (lowerRoad && mine > -30) ? VMAXL[r.key][kk] : VMAX[r.key][wrapI(r.idx + 3)]) * r.skill * (r.topFactor || 1);
-  r.in.brake = r.speed > v + 1.2 && r.rocket <= 0;
+  r.in.brake = r.speed > v + 1.2 && r.rocket <= 0; r.in.gas = true;
   if (!r.isPlayer && game.player) {
     const gap = progress(r) - progress(game.player);
     r.topFactor = gap > 40 ? .9 : gap > 15 ? .96 : gap < -60 ? 1.07 : gap < -20 ? 1.03 : 1;
@@ -464,12 +470,76 @@ function useItem(r, key) {
   }
   if (r.isPlayer) setTimeout(() => { if (!r.roll) showItemIcon(null); }, 1400);
 }
+// ---------- the spud gun: a couple of shots a lap, straight ahead, curving on to a car you've lined up ----------
+function spudTarget(r) {
+  let best = null, bd = 55;
+  for (const o of game.racers) {
+    if (o === r || o.finished || Math.abs(o.y - r.y) > 5) continue;
+    const dx = o.x - r.x, dz = o.z - r.z, d = Math.hypot(dx, dz);
+    if (d < bd && Math.abs(angDiff(Math.atan2(dx, dz), r.heading)) < .12 + 1.5 / Math.max(6, d)) { best = o; bd = d; }
+  }
+  return best;
+}
+function addSpud(s) { s.mesh = makeSpud(); s.mesh.position.set(s.x, s.y, s.z); scene.add(s.mesh); s.life = 1.1; game.spuds.push(s); }
+function fireSpud(r) {
+  if (game.mode !== 'race' || r.finished || r.spin > 0 || r.spudWait > 0) return;
+  if (r.spuds <= 0) { SND.empty(); return; }
+  r.spuds--; r.spudWait = .35;
+  const fx = Math.sin(r.heading), fz = Math.cos(r.heading), nose = r.model.length / 2 + .3, target = spudTarget(r);
+  const id = (game.myId || 0) + '-p' + (game.fxSeq = (game.fxSeq || 0) + 1), f = (v) => +v.toFixed(3);
+  const s = { id, x: f(r.x + fx * nose), y: f(r.y + 1), z: f(r.z + fz * nose), h: f(r.heading), up: f(r.air ? 0 : slopeAhead(r)), v: f(48 + r.speed) };
+  addSpud({ ...s, owner: r, target });
+  if (game.online) NET.send({ t: 'fx', k: 'spud', ...s, target: target ? target.netId : 0 });
+  sparks(s.x, s.y, s.z, 8, '#e8dcc0', 4); if (r.isPlayer) SND.spudFire();
+}
+function endSpud(s) { sparks(s.x, s.y, s.z, 14, '#e6cf96', 6); scene.remove(s.mesh); s.gone = true; if (camera.position.distanceTo(s.mesh.position) < 60) SND.spudHit(); }
+function updateSpuds(dt) {
+  for (const s of game.spuds) {
+    s.life -= dt; const steps = Math.max(1, Math.ceil(s.v * dt)), h = dt / steps;
+    for (let k = 0; k < steps && !s.gone; k++) {
+      const o = s.target;
+      if (o && !o.finished) {
+        const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz) || 1;
+        s.h += clamp(angDiff(Math.atan2(dx, dz), s.h), -3.5 * h, 3.5 * h); s.up += ((o.y + .8 - s.y) / d - s.up) * Math.min(1, 12 * h);
+      }
+      s.x += Math.sin(s.h) * s.v * h; s.z += Math.cos(s.h) * s.v * h; s.y += s.up * s.v * h;
+      for (const r of game.racers) {
+        if (r === s.owner || Math.abs(r.y + .8 - s.y) > 1.6) continue;
+        const [ax, az, bx, bz] = capsule(r), ux = bx - ax, uz = bz - az, f = clamp(((s.x - ax) * ux + (s.z - az) * uz) / (ux * ux + uz * uz), 0, 1);
+        if (Math.hypot(s.x - ax - ux * f, s.z - az - uz * f) > r.hw + .5) continue;
+        if (r.remote) { if (!s.seen) { s.seen = true; sparks(s.x, s.y, s.z, 6, '#e6cf96', 4); } continue; }      // their phone decides
+        if (r.spudSafe <= 0 && spinOut(r, 'spud')) { r.spin = .75; r.spudSafe = 2.5; }
+        if (game.online) NET.send({ t: 'fx', k: 'spudHit', id: s.id });
+        endSpud(s); break;
+      }
+    }
+    if (s.gone) continue;
+    if (s.life <= 0 || s.y < track.groundHeight(s.x, s.z)) { endSpud(s); continue; }
+    s.mesh.position.set(s.x, s.y, s.z); s.mesh.rotation.x += dt * 14; s.mesh.rotation.y = s.h;
+  }
+  game.spuds = game.spuds.filter(s => !s.gone);
+}
+
+// ---------- the marching band ----------
+let bowled = 0, bowledT = 0;
+function updateBand(dt) {
+  const cars = game.racers.map(r => ({ x: r.x, y: r.y, z: r.z, vx: r.vx, vz: r.vz, hw: r.hw, isPlayer: r.isPlayer, ends: capsule(r) }));
+  const near = clamp(1 - (camera.position.distanceTo(band.pos) - 12) / 75, 0, 1);
+  band.update(game.t, dt, cars, (k) => {
+    const r = game.racers[k]; if (r.remote) return;
+    if (r.speed > 9) { r.vx *= .96; r.vz *= .96; }            // each one takes a little speed off you
+    if (r.isPlayer) SND.bump(.35);
+  }, (mine) => { SND.bandFall(near); if (mine) { bowled++; bowledT = .8; } });
+  if (bowledT > 0 && (bowledT -= dt) <= 0) { if (bowled >= band.men.length * .7) { flash('Strike!', 1.4); SND.fanfare(); } else if (bowled >= 3) flash(bowled + ' down!', 1.2); bowled = 0; }
+  SND.bandTick(near * near, band.playing);
+}
+function resetBand() { band.reset(); bowled = bowledT = 0; }
 function spinOut(r, cause) {
   if (r.rocket > 0 || r.spin > 0) return false;
   if (r.shield > 0) { r.shield = 0; if (r.isPlayer) { SND.shieldPop(); flash('Shield saved you!', 1.2); } return false; }
   (game.log ||= []).push(['spin', r.key, cause, +game.t.toFixed(1)]);
   r.spin = 1.2; r.yawKick += (Math.random() < .5 ? -1 : 1) * 10; r.vx *= .45; r.vz *= .45; r.slideTime = 0;
-  if (r.isPlayer) { SND.spin(); flash({ pint: 'Slipped on the black stuff!', meg: 'Hit by Roaring Meg!', rocket: 'Rocketed!' }[cause] || 'Spun out!', 1.6); }
+  if (r.isPlayer) { SND.spin(); flash({ pint: 'Slipped on the black stuff!', meg: 'Hit by Roaring Meg!', rocket: 'Rocketed!', spud: 'Spudded!' }[cause] || 'Spun out!', 1.6); }
   return true;
 }
 
@@ -583,15 +653,15 @@ const baseFov = () => camera.aspect < 1 ? 72 : 60;
 function startRace(key) {
   game.car = key;
   for (const r of game.racers) { scene.remove(r.model.group); if (r.model.cloud) scene.remove(r.model.cloud); }
-  for (const s of game.spills) scene.remove(s.mesh); for (const b of game.balls) scene.remove(b.mesh);
-  game.spills = []; game.balls = [];
+  for (const s of game.spills) scene.remove(s.mesh); for (const b of game.balls) scene.remove(b.mesh); for (const s of game.spuds) scene.remove(s.mesh);
+  game.spills = []; game.balls = []; game.spuds = []; resetBand();
   const others = CAR_KEYS.filter(k => k !== key);
   game.racers = [makeRacer(others[0], false, 0), makeRacer(others[1], false, 1), makeRacer(key, true, 2)];
   game.player = game.racers[2];
   game.finishOrder = []; game.t = 0; game.count = 3.6; game.mode = 'countdown'; game.lastName = -1;
   setupBoxes(); clearSkids(); showItemIcon(null);
-  followCamera(0, true);
-  show('menu', false); show('results', false); show('pause', false); show('hud', true); show('pad', true);
+  followCamera(0, true); hintControls();
+  show('menu', false); show('lobby', false); show('results', false); show('pause', false); show('hud', true); show('pad', true);
   SND.unlock(); SND.startEngine(key); SND.engineIdle(true);
   game.beeped = 4; updateHud(true);
 }
@@ -617,13 +687,16 @@ function showResults() {
 
 // ---------- input ----------
 const keys = {};
+const hasKeys = () => matchMedia('(hover:hover) and (pointer:fine)').matches;
+function hintControls() { if (hasKeys()) announce('Hold ↑ to go', 'Press F to fire a spud'); else announce('Hold Go', 'Tap Spud to fire'); }
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
+  if (e.code === 'KeyF' && !e.repeat) input.fire = true;
   if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Space'].includes(e.code)) e.preventDefault();
   if (game.mode === 'menu' && $('helpsheet').hidden) {
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') cycleCar(-1);
     else if (e.code === 'ArrowRight' || e.code === 'KeyD') cycleCar(1);
-    else if (e.code === 'Enter' || e.code === 'Space') startRace(game.car);
+    else if (e.code === 'Enter' || e.code === 'Space') { if (document.activeElement?.tagName !== 'BUTTON') play(); }
     return;
   }
   if ((e.code === 'Escape' || e.code === 'KeyP') && (game.mode === 'race' || game.mode === 'countdown') && !game.online) pause(true);
@@ -632,7 +705,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; touches.clear(); });
 const pad = $('pad'), touches = new Map();
-const zones = [['L', 'zl'], ['B', 'zb'], ['R', 'zr']];
+const zones = [['L', 'zl'], ['R', 'zr'], ['B', 'zb'], ['G', 'zg'], ['F', 'zf']];
 function zoneAt(x, y) {
   // whichever button is nearest the finger, so gaps between buttons still count
   let best = 'B', bd = 1e9;
@@ -643,8 +716,10 @@ function zoneAt(x, y) {
   }
   return best;
 }
-pad.addEventListener('pointerdown', (e) => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (_) { } touches.set(e.pointerId, zoneAt(e.clientX, e.clientY)); });
-pad.addEventListener('pointermove', (e) => { if (touches.has(e.pointerId)) touches.set(e.pointerId, zoneAt(e.clientX, e.clientY)); });
+pad.addEventListener('pointerdown', (e) => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (_) { } press(e); });
+pad.addEventListener('pointermove', (e) => { if (touches.has(e.pointerId)) press(e); });
+// a shot goes off as the finger arrives on the button, so a quick tap between frames still counts
+function press(e) { const z = zoneAt(e.clientX, e.clientY); if (z === 'F' && touches.get(e.pointerId) !== 'F') input.fire = true; touches.set(e.pointerId, z); }
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, (e) => touches.delete(e.pointerId));
 pad.addEventListener('contextmenu', (e) => e.preventDefault());
 function readInput() {
@@ -652,6 +727,8 @@ function readInput() {
   input.left = keys.ArrowLeft || keys.KeyA || z.includes('L');
   input.right = keys.ArrowRight || keys.KeyD || z.includes('R');
   input.brake = keys.ArrowDown || keys.KeyS || keys.Space || z.includes('B') || (z.includes('L') && z.includes('R'));
+  input.gas = keys.ArrowUp || keys.KeyW || z.includes('G');
+  $('zg').classList.toggle('on', !!input.gas); $('zf').classList.toggle('on', z.includes('F') || !!keys.KeyF);
   $('zl').classList.toggle('on', !!input.left); $('zr').classList.toggle('on', !!input.right); $('zb').classList.toggle('on', !!input.brake);
 }
 
@@ -681,6 +758,7 @@ function updateHud(force) {
   setText('h-speed', Math.round(r.speed * 2.237) + '');
   $('h-boost').classList.toggle('on', r.boost > 0 || r.slideTime > .7 || r.rocket > 0);
   $('rainfx').classList.toggle('on', r.rain > 0);
+  if (hudCache.spuds !== r.spuds) { hudCache.spuds = r.spuds; $('h-spuds').innerHTML = Array.from({ length: SPUDS }, (_, k) => `<i class="${k < r.spuds ? 'on' : ''}">${ICONS.spud}</i>`).join(''); $('zf').classList.toggle('out', r.spuds <= 0); }
   $('item').classList.toggle('spent', r.itemLap === r.lap && r.roll <= 0 && iconShown == null);
   drawMap();
 }
@@ -750,6 +828,7 @@ function buildMenu() {
   $('carbox').addEventListener('pointerdown', (e) => { sx = e.clientX; });
   $('carbox').addEventListener('pointerup', (e) => { if (sx !== null && Math.abs(e.clientX - sx) > 40) cycleCar(e.clientX < sx ? 1 : -1); sx = null; });
   $('items-help').innerHTML = ITEM_KEYS.map(k => `<li>${ICONS[k]}<span><b>${ITEMS[k].name}</b>${ITEMS[k].what}</span></li>`).join('');
+  $('spud-help').innerHTML = `<li>${ICONS.spud}<span><b>Spud gun</b>${SPUDS} shots a lap. Line up a car and fire</span></li>`;
 }
 
 // ---------- online play ----------
@@ -796,8 +875,8 @@ function drawLobby() {
 }
 function clearRace() {
   for (const r of game.racers) { scene.remove(r.model.group); if (r.model.cloud) scene.remove(r.model.cloud); }
-  for (const s of game.spills) scene.remove(s.mesh); for (const b of game.balls) scene.remove(b.mesh);
-  game.racers = []; game.spills = []; game.balls = []; remotes.clear(); game.player = null;
+  for (const s of game.spills) scene.remove(s.mesh); for (const b of game.balls) scene.remove(b.mesh); for (const s of game.spuds) scene.remove(s.mesh);
+  game.racers = []; game.spills = []; game.balls = []; game.spuds = []; resetBand(); remotes.clear(); game.player = null;
 }
 function nameTag(text) {
   const t = textTex(text, 256, 64, 'rgba(10,26,63,.85)', '#fff8e7', '700 34px Nunito, Arial, sans-serif');
@@ -818,7 +897,7 @@ function startOnlineRace(m) {
   game.finishOrder = []; game.t = -(m.startAt - NET.serverNow()) / 1000; game.mode = 'countdown'; game.lastName = -1; game.beeped = 4;
   game.sendAcc = 0; lobby.results = null;
   setupBoxes(); clearSkids(); showItemIcon(null);
-  followCamera(0, true);
+  followCamera(0, true); hintControls();
   show('lobby', false); show('menu', false); show('results', false); show('pause', false); show('hud', true); show('pad', true);
   SND.unlock(); SND.startEngine(game.player.key); SND.engineIdle(true);
   updateHud(true);
@@ -869,6 +948,10 @@ function onlineFx(m) {
     game.balls.push({ x: m.x, y: m.y, z: m.z, dx: m.dx, dz: m.dz, target, mesh, life: 5, t: 0, id: m.id });
     SND.boom(from ? camera.position.distanceTo(from.model.group.position) : 60);
     if (target === game.player) flash('Roaring Meg!', 1);
+  } else if (m.k === 'spud') {
+    if (game.online && from) addSpud({ id: m.id, x: m.x, y: m.y, z: m.z, h: m.h, up: m.up, v: m.v, owner: from, target: m.target === game.myId ? game.player : remotes.get(m.target) || null });
+  } else if (m.k === 'spudHit') {
+    const s = game.spuds.find(s => s.id === m.id); if (s) endSpud(s);
   } else if (m.k === 'megHit') {
     const i = game.balls.findIndex(b => b.id === m.id); if (i >= 0) { const b = game.balls[i]; sparks(b.x, b.y, b.z, 20, '#ffb02e', 7); scene.remove(b.mesh); game.balls.splice(i, 1); }
   }
@@ -906,7 +989,7 @@ function onlineResults(m) {
 
 // ---------- main loop ----------
 function step(dt) {
-  if (game.mode === 'menu' || game.mode === 'lobby') { menuCamera(dt); world.update(dt, performance.now() / 1000); return; }
+  if (game.mode === 'menu' || game.mode === 'lobby') { const t = performance.now() / 1000; menuCamera(dt); world.update(dt, t); band.update(t, dt); SND.bandTick(0, false); return; }
   if (game.mode === 'loading' || game.mode === 'paused') return;
   readInput();
   const p = game.player;
@@ -919,14 +1002,16 @@ function step(dt) {
   if (!game.online && (game.mode === 'race' || game.mode === 'finished')) game.t += dt;
   for (const r of game.racers) {
     if (r.remote) continue;
-    if (r.isPlayer && !game.auto && !r.finished && r.rocket <= 0) { r.in.steer = (input.right ? 1 : 0) - (input.left ? 1 : 0); r.in.brake = input.brake; }
+    if (r.isPlayer && !game.auto && !r.finished && r.rocket <= 0) { r.in.steer = (input.right ? 1 : 0) - (input.left ? 1 : 0); r.in.brake = !!input.brake; r.in.gas = !!input.gas; }
     else aiDrive(r, dt);
   }
+  if (input.fire) { input.fire = false; if (p && !p.finished) fireSpud(p); }
   const sub = Math.max(3, Math.ceil(dt * 180)), h = dt / sub;   // keep the driving in real time even when the frame rate drops
   for (const r of game.racers) if (r.remote) followRemote(r);
   for (let s = 0; s < sub; s++) { for (const r of game.racers) if (!r.remote) drive(r, h); collide(); }
   if (game.online) sendState(dt);
   if ((game.mode === 'race' || game.mode === 'finished') && !game.noItems) { updateBoxes(dt); updateItems(dt); }
+  updateSpuds(dt); updateBand(dt);
   for (const r of game.racers) pose(r, dt);
   updateParticles(dt);
   for (let k = puffs.length - 1; k >= 0; k--) {
@@ -965,11 +1050,16 @@ function resize() {
 addEventListener('resize', resize);
 
 // ---------- buttons ----------
-$('go').addEventListener('click', () => startRace(game.car));
+// online is the main way to play; solo is the main button only when there's no room to join
+let canOnline = false;
+function play() { SND.unlock(); if (canOnline) toLobby(); else startRace(game.car); }
+function soloFromLobby() { NET.disconnect(); lobby.status = 'offline'; lobby.players = []; startRace(game.car); }
+$('go').addEventListener('click', play);
+$('solobtn').addEventListener('click', () => startRace(game.car));
+$('lsolo').addEventListener('click', soloFromLobby);
 $('again').addEventListener('click', () => game.online || game.mode === 'lobby' ? toLobby() : startRace(game.car));
 $('change').addEventListener('click', () => { if (game.online) { NET.disconnect(); game.online = false; } toMenu(); });
 $('quit').addEventListener('click', () => { pause(false); if (game.online) { NET.send({ t: 'leaveRace' }); toLobby(); } else toMenu(); });
-$('onlinebtn').addEventListener('click', () => { SND.unlock(); toLobby(); });
 $('lstart').addEventListener('click', () => NET.send({ t: 'start' }));
 $('lback').addEventListener('click', () => { NET.disconnect(); lobby.status = 'offline'; toMenu(); });
 $('lname').addEventListener('change', () => { const v = $('lname').value.trim().slice(0, 12); store('wcgp-name', v); NET.updateMe({ name: v || 'Driver' }); });
@@ -995,11 +1085,12 @@ function boot(saved) {
   resize();
   requestAnimationFrame(() => setTimeout(() => {
     track = buildTrack(); ({ N, P, T, R, W, Y, YP } = track); LO = track.lower;
-    world = buildWorld(scene, track);
+    world = buildWorld(scene, track); band = buildBand(scene, track);
     for (const k of CAR_KEYS) computeVmax(k);
     setupMap(); buildMenu();
-    game.mode = 'menu'; show('loading', false); show('menu', true);
-    NET.available().then(ok => { $('onlinebtn').hidden = !ok; });
+    const ready = () => { if (game.mode === 'loading') { game.mode = 'menu'; show('loading', false); show('menu', true); } };
+    NET.available().then(ok => { canOnline = ok; $('golabel').textContent = ok ? 'Race online' : 'Press Start'; $('solobtn').hidden = !ok; ready(); });
+    setTimeout(ready, 2500);      // on a slow connection, let them in to play solo meanwhile
     SND.setMusic(true);
     requestAnimationFrame(frame);
   }, 30));
@@ -1008,4 +1099,4 @@ window.claude?.hot?.snapshot?.(() => ({ car: game.car }));
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
 
 // hooks for automated testing
-window.__DK = { game, step, startRace, toLobby, lobby, remotes, NET, render: () => renderer.render(scene, camera), camera, scene, get track() { return track; }, toMenu, showResults, resize, useItem, spinOut };
+window.__DK = { game, step, startRace, toLobby, lobby, remotes, NET, render: () => renderer.render(scene, camera), camera, scene, get track() { return track; }, toMenu, showResults, resize, useItem, spinOut, fireSpud, input, get band() { return band; } };

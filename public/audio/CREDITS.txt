@@ -1,0 +1,4 @@
+Flute, violin and acoustic guitar recordings from tonejs-instruments by Nicholaus P. Brosowsky
+https://github.com/nbrosowsky/tonejs-instruments
+Licensed under CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+Changes: a selection of notes, trimmed to 1.8 s, faded out and re-encoded in mono.

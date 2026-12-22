@@ -23,6 +23,7 @@ export const ICONS = {
   shamrock: '<svg viewBox="0 0 48 48"><g fill="#2fa84f" stroke="#145c2a" stroke-width="2"><circle cx="17" cy="18" r="8"/><circle cx="31" cy="18" r="8"/><circle cx="24" cy="29" r="8"/></g><path d="M24 30 Q26 40 33 45" stroke="#145c2a" stroke-width="3" fill="none"/></svg>',
   pint: '<svg viewBox="0 0 48 48"><path d="M13 6h22l-3 38H16z" fill="#1b0f0a" stroke="#fff" stroke-width="2"/><path d="M13.4 6h21.2l-.8 8H14.2z" fill="#f4ead2"/></svg>',
   meg: '<svg viewBox="0 0 48 48"><rect x="4" y="18" width="30" height="13" rx="5" fill="#2a2a2a" transform="rotate(-15 19 24)"/><circle cx="14" cy="34" r="7" fill="#6b4a2b" stroke="#3b2a1a" stroke-width="2"/><circle cx="39" cy="14" r="6" fill="#111"/></svg>',
+  spud: '<svg viewBox="0 0 48 48"><path d="M10 30c-5-9 3-20 14-20s18 8 15 18-24 14-29 2z" fill="#c69a5b" stroke="#6b4a22" stroke-width="2"/><g fill="#6b4a22"><circle cx="19" cy="20" r="1.6"/><circle cx="30" cy="18" r="1.6"/><circle cx="26" cy="28" r="1.6"/><circle cx="17" cy="30" r="1.6"/></g></svg>',
   rain: '<svg viewBox="0 0 48 48"><path d="M12 24a8 8 0 0 1 3-15 11 11 0 0 1 20 3 7 7 0 0 1 1 12z" fill="#8c98a6"/><g stroke="#5ec8ff" stroke-width="3" stroke-linecap="round"><path d="M15 30l-3 8M24 30l-3 8M33 30l-3 8"/></g></svg>',
   pastie: '<svg viewBox="0 0 48 48"><path d="M8 20h32l-4 22H12z" fill="#f4f1ea" stroke="#b0503a" stroke-width="2"/><g fill="#f2c230" stroke="#b8860b"><rect x="13" y="10" width="4" height="14" rx="1"/><rect x="20" y="7" width="4" height="16" rx="1"/><rect x="27" y="9" width="4" height="15" rx="1"/></g><ellipse cx="24" cy="23" rx="12" ry="6" fill="#c98a3a" stroke="#8a5a1a" stroke-width="2"/></svg>',
   rocket: '<svg viewBox="0 0 48 48"><path d="M24 3c7 6 8 16 6 26H18c-2-10-1-20 6-26z" fill="#d8342c" stroke="#fff" stroke-width="2"/><circle cx="24" cy="16" r="4" fill="#5ec8ff"/><path d="M18 29l-6 8h8zM30 29l6 8h-8z" fill="#f2c230"/><path d="M21 31h6l-3 12z" fill="#ff9a2e"/></svg>',
@@ -54,6 +55,11 @@ export function makeSpill() {
 
 export function makeCannonball() {
   return new THREE.Mesh(new THREE.SphereGeometry(.55, 14, 10), mat('#151515'));
+}
+
+// a spud, for the spud gun
+export function makeSpud() {
+  const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.34, 1), mat('#c69a5b', { flatShading: true })); m.scale.set(1, .85, 1.35); return m;
 }
 
 export function makeCloud() {

@@ -4,7 +4,7 @@ A cartoon 3D kart racer round a toy-town Derry. Solo against two computer driver
 
 ## Commands
 
-- `npm run dev`: run it locally on http://localhost:8787 (Worker, room and game). Open two or three windows and press **Online** to race yourself.
+- `npm run dev`: run it locally on http://localhost:8787 (Worker, room and game). Open two or three windows and press **Race online** to race yourself.
 - `npm run check`: every script parses, and every file the page loads exists.
 - `npm test`: starts the Worker locally and plays a whole lobby → race → results flow over WebSockets (`test/room.test.mjs`).
 - `npm run deploy` / `npm run deploy:staging`: deploy by hand. Normally the pipeline does this.
@@ -22,18 +22,20 @@ A cartoon 3D kart racer round a toy-town Derry. Solo against two computer driver
 - `public/js/main.js`: the game. Driving physics (`drive`), car-to-car crashes (capsules with impulses, `collide`), the computer drivers (`aiDrive`, with `VMAX` speed planning), power-ups, camera, HUD, menus, and the online mode (`startOnlineRace`, `followRemote`, `onlineFx`).
 - `public/js/cars.js`: the three cars, with models and handling numbers (`top`, `accel`, `steer`, `mu` tyre grip in m/s², `mass`, `boost`).
 - `public/js/items.js`: the three power-ups (shamrock, pint, Roaring Meg), their odds and meshes.
-- `public/js/audio.js`: all sound, made with Web Audio, including the trad jig. Phones only allow sound after a finished tap, so it unlocks on `pointerup`/`touchend`/`click`/`keydown`.
-- `public/js/net.js`: the WebSocket client and clock sync (`serverNow()`). `available()` checks `api/hello`; the **Online** button only shows when that answers.
+- `public/js/band.js`: the marching band that crosses at Ebrington (`track.parade`). Marchers' places come only from the race clock, so all phones see the same parade; who gets knocked over is worked out on each phone (cosmetic, plus a little speed off your own car).
+- `public/js/audio.js`: all sound, made with Web Audio. The trad jig and the band's march play recorded flute, fiddle and guitar notes from `public/audio/` (CC BY 3.0: keep `CREDITS.txt` and the credit on the How to play sheet); if those can't load, synthesised voices play instead. Phones only allow sound after a finished tap, so it unlocks on `pointerup`/`touchend`/`click`/`keydown`.
+- `public/js/net.js`: the WebSocket client and clock sync (`serverNow()`). `available()` checks `api/hello`; when that answers, the main button is **Race online** and **Solo** is the second one.
 - `public/lib/`: Three.js r185 (`three.module.min.js` + `three.core.min.js`), vendored.
 
 ## How online play works
 
-Each phone simulates only its own car and sends `{t:'s', rt, x, y, z, h, vx, vz, lap, idx, bk, p}` about 12 times a second. The other cars (`r.remote`) are drawn 0.15 s behind the shared race clock, interpolated between messages. In a crash with a remote car, only your own car is moved; their phone moves theirs. Boxes are requested with `{t:'box'}` and granted by the room. Spills and cannonballs are `{t:'fx'}` messages. The phone that gets hit decides whether it was hit, and tells the others (`spillGone`, `megHit`).
+Each phone simulates only its own car and sends `{t:'s', rt, x, y, z, h, vx, vz, lap, idx, bk, p}` about 12 times a second. The other cars (`r.remote`) are drawn 0.15 s behind the shared race clock, interpolated between messages. In a crash with a remote car, only your own car is moved; their phone moves theirs. Boxes are requested with `{t:'box'}` and granted by the room. Spills, cannonballs and spuds are `{t:'fx'}` messages. The phone that gets hit decides whether it was hit, and tells the others (`spillGone`, `megHit`, `spudHit`).
 
 ## Things to keep true
 
-- Solo mode must keep working with no server: the same `public/` is also published as a Claude artifact, where outside connections are blocked and the Online button stays hidden.
+- Solo mode must keep working with no server: the same `public/` is also published as a Claude artifact, where outside connections are blocked and the main button starts a solo race.
 - No build step or bundler. Keep files as plain ES modules that the browser loads directly.
 - Phones first: test portrait (390×730) and landscape (844×390). Touch zones are found by nearest button rect (`zoneAt`).
+- Cars only pull while `r.in.gas` is set (the Go button, or ↑/W); `aiDrive` always sets it. The spud gun has `SPUDS` shots, refilled each lap (Spud button, or F).
 - Handling was tuned by feel; if you change `turnRate`, `mu` or the steering caps, re-check that the computer drivers still make both bridge decks.
 - `window.__DK` is a test hook (step the game by hand, `game.auto` autopilot, `noRender`). Keep it.

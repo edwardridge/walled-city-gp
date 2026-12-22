@@ -334,7 +334,7 @@ export function buildWorld(scene, track) {
         const next = new THREE.Vector3(P[k].x + R[k].x * s * (W[k] / 2 + 2.6), Y[k] + .25, P[k].z + R[k].z * s * (W[k] / 2 + 2.6));
         posts.push(base); rails.add(base.clone().setY(base.y + 1.1), next.clone().setY(next.y + 1.1));
       }
-      if (isOpen(Z[i])) {
+      if (isOpen(Z[i]) && Math.abs(i - track.parade.i) > track.parade.gap) {      // leave a gap for the marching band
         for (const s of [-1, 1]) barriers.push({ i, s });
       }
       if (!bridge[i] && !isOpen(Z[i]) && i % 15 === 0) lamps.push({ i, s: (i / 15) % 2 ? 1 : -1 });

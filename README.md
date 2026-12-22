@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:8787. To try online play, open two or three windows and press **Online** in each.
+Open http://localhost:8787. To try online play, open two or three windows and press **Race online** in each.
 
 ## Test
 
@@ -40,6 +40,10 @@ The first deploy prints the game's address, `https://walled-city-gp.<your-subdom
 ## How it's built
 
 See `CLAUDE.md` for the layout, how online play works and the things to keep true when changing it.
+
+## Credits
+
+The flute, fiddle and guitar notes in `public/audio` are from [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) by Nicholaus P. Brosowsky, licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); trimmed and re-encoded.
 
 ## Cost
 
