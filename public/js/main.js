@@ -66,7 +66,7 @@ function makeRacer(key, isPlayer, slot) {
   scene.add(model.group);
   const r = {
     key, spec, model, isPlayer, name: isPlayer ? 'You' : spec.name, hw: model.width / 2,
-    x: 0, z: 0, y: 0, vy: 0, air: false, heading: 0, speed: 0, vx: 0, vz: 0, w: 0, yawKick: 0, idx: 0, bk: -1, lat: 0, lon: 0,
+    x: 0, z: 0, y: 0, vy: 0, air: false, heading: 0, speed: 0, vx: 0, vz: 0, vl: 0, w: 0, yawKick: 0, idx: 0, bk: -1, lat: 0, lon: 0,
     lap: 0, half: true, steerAxis: 0, in: { steer: 0, brake: false }, slideTime: 0, sliding: 0,
     boost: 0, rocket: 0, pastie: 0, rain: 0, shield: 0, spin: 0, knock: 0, roll: 0, rollItem: null, item: null,
     finished: false, finishTime: 0, lapTimes: [], lapStart: 0, wrong: 0, stuck: 0,
@@ -358,9 +358,10 @@ function setupBoxes() {
   row(track.nearest(-100, 214), [-4, 0, 4]);
 }
 function updateBoxes(dt) {
+  const me = game.player, spent = me.itemLap === me.lap;   // had yours this lap: hide the rest until the next one
   for (const b of game.boxes) {
     if (!b.active) { b.t -= dt; if (b.t <= 0) b.active = true; }
-    b.mesh.visible = b.active;
+    b.mesh.visible = b.active && !spent;
     b.ph += dt; b.mesh.position.set(b.x, b.y + Math.sin(b.ph * 2.4) * .25, b.z); b.mesh.rotation.set(.4, b.ph * 1.6, .2);
     if (!b.active) continue;
     if (game.online) {
@@ -800,7 +801,7 @@ function clearRace() {
 }
 function nameTag(text) {
   const t = textTex(text, 256, 64, 'rgba(10,26,63,.85)', '#fff8e7', '700 34px Nunito, Arial, sans-serif');
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
   sp.scale.set(3.6, .9, 1); sp.position.y = 3.1; return sp;
 }
 function startOnlineRace(m) {
