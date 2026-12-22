@@ -37,5 +37,6 @@ Each phone simulates only its own car and sends `{t:'s', rt, x, y, z, h, vx, vz,
 - No build step or bundler. Keep files as plain ES modules that the browser loads directly.
 - Phones first: test portrait (390×730) and landscape (844×390). Touch zones are found by nearest button rect (`zoneAt`).
 - Cars only pull while `r.in.gas` is set (the Go button, or ↑/W); `aiDrive` always sets it. The spud gun has `SPUDS` shots, refilled each lap (Spud button, or F).
+- The page must never zoom: iPhones ignore `user-scalable=no`, so `main.js` also cancels double-taps and pinches. Real taps on buttons must still get through.
 - Handling was tuned by feel; if you change `turnRate`, `mu` or the steering caps, re-check that the computer drivers still make both bridge decks.
 - `window.__DK` is a test hook (step the game by hand, `game.auto` autopilot, `noRender`). Keep it.

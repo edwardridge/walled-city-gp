@@ -722,6 +722,16 @@ pad.addEventListener('pointermove', (e) => { if (touches.has(e.pointerId)) press
 function press(e) { const z = zoneAt(e.clientX, e.clientY); if (z === 'F' && touches.get(e.pointerId) !== 'F') input.fire = true; touches.set(e.pointerId, z); }
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, (e) => touches.delete(e.pointerId));
 pad.addEventListener('contextmenu', (e) => e.preventDefault());
+// iPhones ignore the page's no-zoom setting, and a zoomed page is very hard to get back from, so stop the gestures themselves:
+// taps on the driving buttons, a quick second tap anywhere that isn't a control, and pinches
+pad.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+let lastTap = 0;
+document.addEventListener('touchend', (e) => {
+  const quick = e.timeStamp - lastTap < 400; lastTap = e.timeStamp;
+  if (quick && e.cancelable && !e.target.closest?.('button, input, label')) e.preventDefault();
+}, { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 function readInput() {
   const z = [...touches.values()];
   input.left = keys.ArrowLeft || keys.KeyA || z.includes('L');
