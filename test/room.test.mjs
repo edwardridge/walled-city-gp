@@ -33,6 +33,13 @@ after(() => { if (dev) { killTree(dev.pid); dev.stdout.destroy(); dev.stderr.des
 function client(name, car) {
   const ws = new WebSocket(BASE.replace('http', 'ws') + '/ws');
   const inbox = [], waiters = [];
+  // listen for the connection straight away, so a fast connection isn't missed
+  const opened = new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${name}: could not connect`)), 8000);
+    ws.addEventListener('open', () => { clearTimeout(t); resolve(); });
+    ws.addEventListener('error', () => { clearTimeout(t); reject(new Error(`${name}: connection failed`)); });
+  });
+  opened.catch(() => { });
   ws.addEventListener('message', (ev) => {
     const m = JSON.parse(ev.data); inbox.push(m);
     for (const w of [...waiters]) if (w.match(m)) { waiters.splice(waiters.indexOf(w), 1); w.resolve(m); }
@@ -46,10 +53,7 @@ function client(name, car) {
       const t = setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); reject(new Error(`${name}: timed out waiting`)); }, ms);
       waiters.push(w);
     }),
-    open: () => new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error(`${name}: could not connect`)), 8000);
-      ws.addEventListener('open', () => { clearTimeout(t); c.send({ t: 'hello', name, car }); resolve(); });
-    }),
+    open: async () => { await opened; c.send({ t: 'hello', name, car }); },
     close: () => ws.close(),
   };
   return c;
