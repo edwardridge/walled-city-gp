@@ -1,4 +1,4 @@
-// Sound: engine, skids, bumps, beeps and a jaunty jig, all made in the browser.
+// Sound: engine, skids, bumps and beeps made in the browser, and a jaunty jig played on recorded instruments.
 // Phones only allow sound after a finished tap, so it starts on pointerup / touchend / click / keydown.
 let ctx = null, master = null, sfx = null, music = null, muted = false;
 let engine = null, skid = null, noiseBuf = null, musicOn = false, nextNote = 0, step = 0;
@@ -29,6 +29,7 @@ export function unlock() {
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       silent = silentLoop();
+      loadBank();
     }
     if (ctx.state !== 'running') ctx.resume();
     if (silent && silent.paused) silent.play().catch(() => { });
@@ -101,7 +102,7 @@ export const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i =
 
 // ---------- music: an Irish trad-style jig in D ----------
 // An original tune in the shape of a session jig: an A part and a B part, each played twice (AABB),
-// 6/8 time. Tin whistle and fiddle on the tune, bouzouki strumming chords, bodhrán keeping the beat.
+// 6/8 time. Flute and fiddle on the tune, guitar strumming chords, bodhrán keeping the beat.
 // Each number is a MIDI note for one quaver; -1 holds the note before it.
 const A = [
   74, 78, 81, 86, 81, 78,   79, 83, 86, 83, 81, 79,   78, 81, 86, 81, 78, 74,   76, 74, 76, 78, 79, 81,
@@ -116,27 +117,145 @@ const VOICE = { D: [50, 57, 62, 66], G: [43, 55, 59, 62], A: [45, 57, 61, 64], B
 const BEAT = 60 / 116, Q = BEAT / 3;          // dotted crotchet at 116, so a quaver is a third of that
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
+// ---------- recorded instruments ----------
+// Real flute, violin and guitar notes (see public/audio/CREDITS.txt), pitched to the notes in between.
+// If they can't be loaded, the made-in-the-browser voices further down play instead.
+const BANK = {
+  flute: { C5: 72, E5: 76, A5: 81, C6: 84, E6: 88 },
+  fiddle: { C4: 60, E4: 64, G4: 67, A4: 69, C5: 72, E5: 76, G5: 79 },
+  guitar: { G2: 43, A2: 45, B2: 47, D3: 50, G3: 55, B3: 59, D4: 62, Fs4: 66 },
+};
+const CENTS = { 'fiddle-C4': 15, 'fiddle-A4': -14, 'fiddle-G5': -9 };   // small tuning corrections
+const bank = {}; let recorded = false, loading = null;
+function loadBank() {
+  return loading ||= Promise.all(Object.entries(BANK).flatMap(([inst, notes]) => Object.entries(notes).map(async ([name, midi]) => {
+    const r = await fetch(`audio/${inst}-${name}.mp3`); if (!r.ok) throw new Error('no sample');
+    const raw = await r.arrayBuffer(), buf = await new Promise((ok, bad) => ctx.decodeAudioData(raw, ok, bad));
+    // find where the note really starts and how loud it is, so every note speaks on time and at the same level
+    const d = buf.getChannelData(0); let pk = 0, sum = 0; const n = Math.min(d.length, buf.sampleRate);
+    for (let i = 0; i < n; i++) { pk = Math.max(pk, Math.abs(d[i])); sum += d[i] * d[i]; }
+    let on = 0; while (on < n && Math.abs(d[on]) < pk * .25) on++;
+    (bank[inst] ||= []).push({ midi, buf, on: Math.max(0, on / buf.sampleRate - .012), gain: .23 / Math.sqrt(sum / n), cents: CENTS[inst + '-' + name] || 0 });
+  }))).then(() => { recorded = true; }).catch(() => { });
+}
+function note(inst, m, t, dur, vol, out, { attack = .012, rel = .07, bright = 7000, bend = 0 } = {}) {
+  let s = bank[inst][0]; for (const c of bank[inst]) if (Math.abs(c.midi - m) < Math.abs(s.midi - m)) s = c;
+  const src = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+  src.buffer = s.buf; const rate = Math.pow(2, (m - s.midi) / 12 + (s.cents + (Math.random() - .5) * 7) / 1200);
+  src.playbackRate.setValueAtTime(rate * Math.pow(2, bend / 12), t); if (bend) src.playbackRate.linearRampToValueAtTime(rate, t + .07);
+  f.type = 'lowpass'; f.frequency.value = bright; const v = vol * s.gain;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + attack); g.gain.setValueAtTime(v, t + Math.max(attack, dur - .01)); g.gain.exponentialRampToValueAtTime(v * .01, t + Math.max(attack, dur - .01) + rel);
+  src.connect(f); f.connect(g); g.connect(out); src.start(t, s.on); src.stop(t + dur + rel + .02);
+}
+
+// hand drums, worked out once: a skin's uneven overtones, a stick's tap and a slight fall in pitch
+let skins = null;
+function drumBuf(f0, decay, tap, wires = 0) {
+  const sr = ctx.sampleRate, n = Math.floor(sr * decay * 4), b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0);
+  const modes = [[1, 1, 1], [1.59, .45, .6], [2.14, .3, .45], [2.65, .18, .35], [3.16, .1, .3]].map(([k, a, l]) => [k * (1 + (Math.random() - .5) * .02), a, decay * l]);
+  let lp = 0, pk = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr; let v = 0;
+    for (const [k, a, l] of modes) v += a * Math.exp(-t / l) * Math.sin(2 * Math.PI * f0 * k * (t + .012 * (1 - Math.exp(-t / .03))));
+    const r = Math.random() * 2 - 1; lp += (r - lp) * .25;
+    v += tap * lp * Math.exp(-t / .008) * 2 + wires * r * Math.exp(-t / .06);
+    d[i] = v * Math.min(1, i / 40); pk = Math.max(pk, Math.abs(d[i]));
+  }
+  for (let i = 0; i < n; i++) d[i] /= pk; return b;
+}
+function hit(buf, t, vol, out) {
+  const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.playbackRate.value = 1 + (Math.random() - .5) * .04;
+  g.gain.value = vol; s.connect(g); g.connect(out); s.start(t);
+}
+// a small room, so the players sound as if they're in the same pub
+let room = null;
+function setupRoom() {
+  const sr = ctx.sampleRate, n = Math.floor(sr * 1.3), b = ctx.createBuffer(2, n, sr);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let lp = 0; for (let i = 0; i < n; i++) { const t = i / n; lp += ((Math.random() * 2 - 1) - lp) * (.55 - .4 * t); d[i] = lp * Math.pow(1 - t, 3.2); } }
+  room = ctx.createConvolver(); room.buffer = b; const wet = ctx.createGain(); wet.gain.value = .3; room.connect(wet); wet.connect(music);
+  skins = { low: [0, 1, 2].map(k => drumBuf(74 + k * 2, .2, .5)), high: [0, 1, 2].map(k => drumBuf(128 + k * 5, .07, .8)), big: drumBuf(52, .3, .7), snare: [0, 1].map(k => drumBuf(190 + k * 6, .05, .8, .8)) };
+}
+const seats = {};
+function seat(name, pan) {      // each player's place in the room
+  if (!seats[name]) { const g = ctx.createGain(); if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(music); p.connect(room); } else { g.connect(music); g.connect(room); } seats[name] = g; }
+  return seats[name];
+}
+
 export function setMusic(on) { musicOn = on; if (ctx && on) { nextNote = ctx.currentTime + .1; } }
+// how a trad player leans on a jig: the first quaver of each three is long, the second is snatched
+const SWING = [0, .16, .04];
 export function musicTick() {
   if (!ctx || !musicOn || ctx.state !== 'running') return;
+  if (nextNote < ctx.currentTime - .5) nextNote = ctx.currentTime + .05;      // back from the background: don't rush to catch up
+  if (!room) setupRoom();
   while (nextNote < ctx.currentTime + .3) {
-    const n = step % 192, bar = Math.floor(n / 6), pos = n % 6;
-    const part = bar < 16 ? A : Bp, k = (bar % 8) * 6 + pos;
-    const note = part[k];
-    if (note > 0) {
-      let len = 1; while (k + len < part.length && part[k + len] === -1) len++;
-      const prev = part[k - 1];
-      const cut = prev === note;              // repeated note: put a quick cut on it, as a whistle player would
-      whistle(note, nextNote, Q * len * .92, cut);
-      fiddle(note - 12, nextNote, Q * len * .95);
-    }
+    const n = step % 192, bar = Math.floor(n / 6), pos = n % 6, turn = Math.floor(step / 192);
+    const part = bar < 16 ? A : Bp, k = (bar % 8) * 6 + pos, m = part[k];
     const chord = VOICE[(bar < 16 ? CHORDS_A : CHORDS_B)[bar % 8]];
-    if (pos === 0 || pos === 3) strum(chord, nextNote, pos === 0 ? .2 : .14);
-    else if (pos === 2 || pos === 5) strum(chord.slice(1), nextNote, .07);
-    bodhran(nextNote, pos === 0 ? 1 : pos === 3 ? .75 : .3);
+    const t = nextNote + Q * SWING[pos % 3] + Math.random() * .008;
+    if (recorded) {
+      if (m > 0) {
+        let len = 1; while (k + len < part.length && part[k + len] === -1) len++;
+        const strong = pos === 0 ? 1 : pos === 3 ? .88 : .7 + Math.random() * .08, cut = part[k - 1] === m || (len === 1 && pos === 0 && bar % 2 === 1);
+        const d = Q * len, whole = bar >= 8 || turn > 0;            // the flute starts alone; the fiddle joins on the repeat
+        const player = (inst, p, vol, out, late, opt) => {
+          const s = t + late;
+          if (cut) { note(inst, p + (inst === 'flute' ? 3 : 2), s, .035, vol * .6, out, { attack: .004, rel: .02 }); note(inst, p, s + .038, d * .97 - .038, vol, out, { attack: .006, ...opt }); }
+          else note(inst, p, s, d * (pos === 2 || pos === 5 ? .82 : .97), vol, out, opt);
+        };
+        player('flute', m, .62 * strong, seat('flute', -.3), 0, { bright: 5200 + strong * 2500, rel: .06, attack: .02 });
+        if (whole) player('fiddle', m - 12, .5 * strong, seat('fiddle', .35), .006 + Math.random() * .01, { bright: 3800 + strong * 2200, bend: pos === 0 && len > 1 ? -.5 : 0, rel: .09, attack: .015 });
+      }
+      const strumAt = (notes, vol, up) => (up ? [...notes].reverse() : notes).forEach((c, i) => note('guitar', c, t + i * (up ? .009 : .014) + Math.random() * .004, pos === 0 ? .55 : .3, vol * (1 - i * .08), seat('guitar', .1), { attack: .002, rel: .15, bright: 4200 }));
+      if (pos === 0) strumAt(chord, .5, false); else if (pos === 3) strumAt(chord.slice(1), .34, false); else if (pos === 5 && bar % 2) strumAt(chord.slice(1), .2, true);
+      const dr = seat('drum', -.08), low = skins.low[step % 3], high = skins.high[step % 3];
+      if (pos === 0) hit(low, t, .8, dr); else if (pos === 3) hit(low, t, .55, dr); else hit(high, t, .14 + Math.random() * .08, dr);
+      if (bar % 8 === 7 && pos === 5) hit(high, t + Q * .45, .2, dr);
+    } else {
+      if (m > 0) {
+        let len = 1; while (k + len < part.length && part[k + len] === -1) len++;
+        whistle(m, t, Q * len * .92, part[k - 1] === m);          // repeated note: put a quick cut on it, as a whistle player would
+        fiddle(m - 12, t, Q * len * .95);
+      }
+      if (pos === 0 || pos === 3) strum(chord, t, pos === 0 ? .2 : .14);
+      else if (pos === 2 || pos === 5) strum(chord.slice(1), t, .07);
+      bodhran(t, pos === 0 ? 1 : pos === 3 ? .75 : .3);
+    }
     nextNote += Q; step++;
   }
 }
+
+// ---------- the marching band's own tune ----------
+// Flutes in two parts over snare and a big drum, louder the closer you get; the jig drops back to let them by.
+const MARCH = [74, 74, 78, 81, 81, 78, 79, 83, 81, -1, 78, 74, 76, 78, 76, 73, 74, 76, 78, 81, 86, 85, 83, 81, 79, 83, 81, 76, 74, -1, 74, -1];
+let bandOut = null, bandNext = 0, bandStep = 0;
+export function bandTick(near, playing) {
+  if (!ctx || ctx.state !== 'running' || !room) return;
+  if (!bandOut) { bandOut = ctx.createGain(); bandOut.gain.value = 0; bandOut.connect(master); }
+  bandOut.gain.setTargetAtTime(playing ? near * .55 : 0, ctx.currentTime, playing ? .15 : .03);
+  music.gain.setTargetAtTime(.22 * (1 - .75 * near * (playing ? 1 : .3)), ctx.currentTime, .3);
+  if (near < .02 || !playing) { bandNext = 0; return; }
+  if (bandNext < ctx.currentTime) bandNext = ctx.currentTime + .06;
+  const E = 60 / 112 / 2;
+  while (bandNext < ctx.currentTime + .2) {
+    const k = bandStep % 32, m = MARCH[k], t = bandNext;
+    if (m > 0 && recorded) { const d = E * (MARCH[k + 1] === -1 ? 1.9 : .85); note('flute', m, t, d, .5, bandOut); note('flute', m, t + .012, d, .35, bandOut, { bend: .15 }); note('flute', m - (k % 4 ? 3 : 5), t + .006, d, .3, bandOut); }
+    else if (m > 0) tone(hz(m), E * .8, 'triangle', .1 * near, 0, t - ctx.currentTime);
+    if (k % 2 === 0) hit(skins.big, t, k % 4 ? .7 : 1, bandOut);
+    hit(skins.snare[k % 2], t, k % 2 ? .25 : .4, bandOut); if (k % 4 === 3) { hit(skins.snare[0], t + E / 2, .22, bandOut); }
+    bandNext += E; bandStep++;
+  }
+}
+let lastFall = 0;
+export const bandFall = (vol) => {      // a skittle, a squawk from a flute
+  if (!ctx || vol < .03) return; const now = ctx.currentTime; if (now - lastFall < .035) return; lastFall = now;
+  tone(520 + Math.random() * 500, .09, 'triangle', .3 * vol, -200); burst(.1, 2400, .3 * vol, 2);
+  if (Math.random() < .5) tone(1100 + Math.random() * 700, .3, 'sine', .12 * vol, -700, .04);
+  if (Math.random() < .3) tone(70, .5, 'sine', .4 * vol, -25, .05);
+};
+export const spudFire = () => { burst(.12, 1500, .35, 2); tone(320, .14, 'sine', .3, -220); };
+export const spudHit = () => { burst(.16, 700, .45, 1.5); tone(160, .12, 'sine', .3, -80); };
+export const empty = () => burst(.03, 3000, .12, 2);
 function env(g, t, a, peak, dur, rel = .06) {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + a);
   g.gain.setValueAtTime(peak, t + Math.max(a, dur - rel)); g.gain.linearRampToValueAtTime(0, t + dur);
@@ -204,7 +323,9 @@ export const munch = () => [0, .12, .24].forEach(w => burst(.07, 1200, .25, 2, w
 
 // used by automated tests: render some of the music offline and return the samples
 export async function renderMusicForTest(sec) {
-  const keep = { ctx, music, noiseBuf, musicOn, nextNote, step };
+  await loading;
+  const keep = { ctx, music, noiseBuf, musicOn, nextNote, step, room, skins }, keepSeats = { ...seats };
+  room = null; for (const k in seats) delete seats[k];
   const off = new OfflineAudioContext(1, 44100 * sec, 44100);
   ctx = off; music = off.createGain(); music.gain.value = .22; music.connect(off.destination);
   noiseBuf = off.createBuffer(1, 44100, 44100); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -212,6 +333,6 @@ export async function renderMusicForTest(sec) {
   Object.defineProperty(off, 'state', { value: 'running' });
   const end = sec - .3; let t = 0; while (t < end) { Object.defineProperty(off, 'currentTime', { value: t, configurable: true }); musicTick(); t += .2; }
   const buf = await off.startRendering();
-  ({ ctx, music, noiseBuf, musicOn, nextNote, step } = keep);
+  ({ ctx, music, noiseBuf, musicOn, nextNote, step, room, skins } = keep); for (const k in seats) delete seats[k]; Object.assign(seats, keepSeats);
   return Array.from(buf.getChannelData(0));
 }

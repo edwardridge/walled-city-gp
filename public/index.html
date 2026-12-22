@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Walled City Grand Prix</title>
-<meta name="claude:search" content="A cartoon 3D kart-style racing game round a toy-town version of Derry, with a retro 16-bit console style title screen. Pick a Daihatsu, a two-tone Mercedes or a Nissan and race two computer drivers for three laps, over the Peace Bridge, either deck of Craigavon Bridge, through the city walls and round the Diamond. Grab one power-up a lap: a shamrock boost, a spilt pint or a Roaring Meg cannonball. Steer left and right and brake with on-screen buttons or the keyboard.">
+<meta name="claude:search" content="A cartoon 3D kart-style racing game round a toy-town version of Derry, with a retro 16-bit console style title screen. Pick a Daihatsu, a two-tone Mercedes or a Nissan and race two computer drivers for three laps, over the Peace Bridge, either deck of Craigavon Bridge, through the city walls and round the Diamond. Grab one power-up a lap: a shamrock boost, a spilt pint or a Roaring Meg cannonball. Fire spuds from the spud gun and bowl over the marching band. Steer, accelerate and brake with on-screen buttons or the keyboard.">
 <meta name="theme-color" content="#13293d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@600;800;900&family=Press+Start+2P&display=swap" rel="stylesheet">
@@ -67,8 +67,8 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
     <div id="carbox"><img id="carimg" alt=""><strong id="carname"></strong><p id="carblurb"></p><dl id="carstats"></dl><small id="carbest"></small></div>
     <button class="arrow" id="next" aria-label="Next car"><svg viewBox="0 0 7 9" fill="currentColor" shape-rendering="crispEdges"><path d="M2 0H0v9h2V8h1V7h1V6h1V5h1V4H5V3H4V2H3V1H2z"/></svg></button>
   </div>
-  <button class="rbtn rcta" id="go"><span class="blink">Press Start</span></button>
-  <div class="row"><button class="rbtn" id="onlinebtn" hidden>Online</button><button class="rbtn" id="helpbtn">Power-ups</button><button class="rbtn mute" aria-pressed="false">Sound on</button></div>
+  <button class="rbtn rcta" id="go"><span class="blink" id="golabel">Press Start</span></button>
+  <div class="row"><button class="rbtn" id="solobtn" hidden>Solo</button><button class="rbtn" id="helpbtn">How to play</button><button class="rbtn mute" aria-pressed="false">Sound on</button></div>
 </div>
 
 <style>
@@ -99,7 +99,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
     <p id="lstatus"></p>
   </div>
   <button class="rbtn rcta" id="lstart">Start race</button>
-  <div class="row"><button class="rbtn" id="lback">Back</button></div>
+  <div class="row"><button class="rbtn" id="lback">Back</button><button class="rbtn" id="lsolo">Play solo</button></div>
 </div>
 
 <style>
@@ -164,18 +164,23 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 
 <style>
 :root{--padh:min(30vh,190px)}
-#pad{position:fixed;left:0;right:0;bottom:0;height:calc(var(--padh) + var(--sab));display:grid;grid-template-columns:36fr 28fr 36fr;gap:8px;padding:0 calc(8px + var(--sar)) calc(8px + var(--sab)) calc(8px + var(--sal));touch-action:none}
+#pad{position:fixed;left:0;right:0;bottom:0;height:calc(var(--padh) + var(--sab));display:grid;grid-template-columns:25fr 25fr 21fr 29fr;grid-template-rows:2fr 3fr;gap:8px;padding:0 calc(8px + var(--sar)) calc(8px + var(--sab)) calc(8px + var(--sal));touch-action:none}
 #pad div{border-radius:20px;background:rgba(19,41,61,.28);border:3px solid rgba(247,241,225,.35);display:flex;align-items:center;justify-content:center;font-family:Bungee,Impact,sans-serif;font-size:20px;color:rgba(247,241,225,.85);text-shadow:0 2px 0 rgba(0,0,0,.4);transition:background .08s}
 #pad div.on{background:rgba(242,194,48,.55);border-color:var(--gold);color:#fff}
-#pad #zb{align-self:end;height:62%}
+#zl{grid-area:1/1/3/2}#zr{grid-area:1/2/3/3}#zf{grid-area:1/3/2/5}#zb{grid-area:2/3}#zg{grid-area:2/4}
+#pad #zb{font-size:14px}#pad #zg{font-size:28px;border-color:rgba(127,224,160,.7)}
+#pad #zf{gap:8px;font-size:16px}#pad #zf.out{opacity:.5}
+#h-spuds{display:flex;gap:2px}#h-spuds i{width:26px;height:26px;opacity:.25}#h-spuds i.on{opacity:1}#pad #h-spuds svg{width:26px;height:26px;display:block}
 #pad svg{width:46px;height:46px}
 @media (hover:hover) and (pointer:fine){:root{--padh:110px}#pad div{opacity:.75}}
-@media (orientation:landscape) and (max-height:600px){:root{--padh:48vh}#pad{grid-template-columns:17fr 17fr 34fr 22fr;background:none}#zl{grid-column:1}#zr{grid-column:2}#zb{grid-column:4;grid-row:1}#pad #zb{height:100%}#pad div{background:rgba(19,41,61,.2)}#speed{bottom:calc(10px + var(--sab))}}
+@media (orientation:landscape) and (max-height:600px){:root{--padh:48vh}#pad{grid-template-columns:16fr 16fr 36fr 14fr 18fr;background:none}#zf{grid-area:1/4/2/6}#zb{grid-area:2/4}#zg{grid-area:2/5}#pad div{background:rgba(19,41,61,.2)}#speed{bottom:calc(10px + var(--sab))}}
 </style>
 <div id="pad" hidden>
   <div id="zl" aria-label="Steer left"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M15 4 6 12l9 8z"/></svg></div>
-  <div id="zb" aria-label="Brake">Brake</div>
   <div id="zr" aria-label="Steer right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="m9 4 9 8-9 8z"/></svg></div>
+  <div id="zf" aria-label="Fire a spud">Spud<span id="h-spuds"></span></div>
+  <div id="zb" aria-label="Brake">Brake</div>
+  <div id="zg" aria-label="Accelerate">Go</div>
 </div>
 
 <style>
@@ -207,17 +212,22 @@ button.cta:active{transform:translateY(4px);box-shadow:0 2px 0 var(--red)}
 <style>
 #helpsheet .panel{background:var(--rn);color:var(--rw);border:4px solid var(--rw);border-radius:0;box-shadow:8px 8px 0 #000;gap:16px}
 #helpsheet h2{font-family:var(--px);font-size:20px;color:var(--rg);text-shadow:3px 3px 0 var(--rr)}
-#items-help{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
-#items-help li{display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:center;font-size:10px;line-height:1.7}
-#items-help svg{width:44px;height:44px;background:var(--rb);border:3px solid var(--rw);padding:3px}
-#items-help b{display:block;font-weight:400;color:var(--rg)}
+#items-help,#spud-help{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+#items-help li,#spud-help li{display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:center;font-size:10px;line-height:1.7}
+#items-help svg,#spud-help svg{width:44px;height:44px;background:var(--rb);border:3px solid var(--rw);padding:3px}
+#items-help b,#spud-help b{display:block;font-weight:400;color:var(--rg)}
 #helpsheet p{margin:0;text-align:center;font-size:10px;color:var(--rs)}
+#helpsheet .row{display:flex;justify-content:center}#helpsheet .row #helpclose{color:var(--rn);border-radius:0;font:400 16px var(--px)}
+#helpsheet #credit{font-size:7px;text-transform:none}
 </style>
 <div id="helpsheet" class="sheet retro" hidden>
   <div class="panel">
-    <h2>Power-ups</h2>
+    <h2>How to play</h2>
+    <p>Hold Go to drive. Brake while turning to slide, then let go for a boost</p>
+    <ul id="spud-help"></ul>
     <ul id="items-help"></ul>
-    <p>One per lap</p>
+    <p>Pick up one power-up per lap. Mind the marching band</p>
+    <p id="credit">Flute, fiddle and guitar recordings: tonejs-instruments by N. Brosowsky, CC BY 3.0, trimmed</p>
     <div class="row"><button class="rbtn rcta" id="helpclose">OK</button></div>
   </div>
 </div>

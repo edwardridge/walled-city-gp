@@ -170,6 +170,9 @@ export function buildTrack() {
     return best < 0 ? null : { i: best, d: Math.sqrt(bd) };
   }
 
+  // where the marching band crosses
+  const parade = { i: nearest(135.5, -42), gap: 4 };
+
   // land height with the roads cut in
   function groundHeight(x, z) {
     const b = baseHeight(x, z);
@@ -184,5 +187,5 @@ export function buildTrack() {
     return h;
   }
 
-  return { N, P, T, R, W, Z, Y, YP: YPb, K: Kb, bridge, names, ramp, pads, near, nearest, groundHeight, length, lower };
+  return { N, P, T, R, W, Z, Y, YP: YPb, K: Kb, bridge, parade, names, ramp, pads, near, nearest, groundHeight, length, lower };
 }
