@@ -1,5 +1,6 @@
 // Sound: engine, skids, bumps and beeps made in the browser, and a jaunty jig played on recorded instruments.
 // Phones only allow sound after a finished tap, so it starts on pointerup / touchend / click / keydown.
+import { TUNES, CHORDS } from './tunes.js';
 let ctx = null, master = null, sfx = null, music = null, muted = false;
 let engine = null, skid = null, noiseBuf = null, musicOn = false, nextNote = 0, step = 0;
 
@@ -23,7 +24,7 @@ export function unlock() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       ctx = new AC();
-      master = ctx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ctx.destination);
+      master = ctx.createGain(); master.gain.value = muted ? 0 : 1; const squash = ctx.createDynamicsCompressor(); squash.threshold.value = -14; squash.ratio.value = 5; squash.attack.value = .004; squash.release.value = .16; master.connect(squash); squash.connect(ctx.destination);
       sfx = ctx.createGain(); sfx.gain.value = .8; sfx.connect(master);
       music = ctx.createGain(); music.gain.value = .22; music.connect(master);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -51,29 +52,32 @@ export function startEngine(key) {
   const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   o1.type = type; o2.type = 'triangle'; o2.detune.value = 7;
   f.type = 'lowpass'; f.frequency.value = 600; f.Q.value = 4; g.gain.value = 0;
-  o1.connect(f); o2.connect(f); f.connect(g); g.connect(sfx); o1.start(); o2.start();
-  // skid hiss
-  const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
-  const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 1800; nf.Q.value = 1.4;
-  const ng = ctx.createGain(); ng.gain.value = 0; n.connect(nf); nf.connect(ng); ng.connect(sfx); n.start();
-  engine = { o1, o2, f, g, base, k, top: 1 }; skid = { n, ng };
+  const o3 = ctx.createOscillator(), wob = ctx.createOscillator(), wg = ctx.createGain(); o3.type = 'sawtooth'; o3.detune.value = -11; wob.frequency.value = 23; wg.gain.value = base * .05; wob.connect(wg); wg.connect(o1.frequency); wg.connect(o3.frequency);
+  const og = ctx.createGain(); og.gain.value = .5; o3.connect(og); og.connect(f);
+  o1.connect(f); o2.connect(f); f.connect(g); g.connect(sfx); for (const o of [o1, o2, o3, wob]) o.start();
+  // three beds of noise: tyres sliding, a wall scraping past, and the wind
+  const bed = (freq, q, kind = 'bandpass') => { const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true; const nf = ctx.createBiquadFilter(); nf.type = kind; nf.frequency.value = freq; nf.Q.value = q; const ng = ctx.createGain(); ng.gain.value = 0; n.connect(nf); nf.connect(ng); ng.connect(sfx); n.start(0, Math.random()); return { n, nf, ng }; };
+  engine = { o1, o2, o3, wob, f, g, base, k, top: 1 }; skid = { slide: bed(1700, 2.2), wall: bed(950, 1.1), wind: bed(420, .6) };
 }
 export function stopEngine() {
-  if (engine) { try { engine.o1.stop(); engine.o2.stop(); } catch (e) { } engine = null; }
-  if (skid) { try { skid.n.stop(); } catch (e) { } skid = null; }
+  if (engine) { try { for (const o of [engine.o1, engine.o2, engine.o3, engine.wob]) o.stop(); } catch (e) { } engine = null; }
+  if (skid) { try { for (const k in skid) skid[k].n.stop(); } catch (e) { } skid = null; }
 }
 // speed in m/s, top speed, sliding 0..1, boosting
-export function engineUpdate(speed, top, slide, boosting) {
+export function engineUpdate(speed, top, slide, boosting, wall = 0, gas = true) {
   if (!engine || !ctx) return;
   const t = ctx.currentTime;
-  const r = Math.min(1.2, speed / top), gears = 4, gr = Math.min(gears - 1, Math.floor(r * gears)), within = r * gears - gr;
+  const r = Math.min(1.2, speed / top), gears = 5, gr = Math.min(gears - 1, Math.floor(r * gears)), within = r * gears - gr;
   const f = engine.base * (1 + within * 1.1 + gr * .22) * (boosting ? 1.15 : 1);
   engine.o1.frequency.setTargetAtTime(f, t, .05); engine.o2.frequency.setTargetAtTime(f * .5, t, .05);
-  engine.f.frequency.setTargetAtTime(400 + r * 1400, t, .08);
-  engine.g.gain.setTargetAtTime(.1 + r * .1, t, .08);
-  skid.ng.gain.setTargetAtTime(slide * .12, t, .05);
+  engine.o3.frequency.setTargetAtTime(f * 1.005, t, .05); engine.wob.frequency.setTargetAtTime(18 + r * 40, t, .1);
+  engine.f.frequency.setTargetAtTime((gas ? 520 : 300) + r * (gas ? 2100 : 900) + (boosting ? 900 : 0), t, .06);
+  engine.g.gain.setTargetAtTime((gas ? .1 : .06) + r * .07, t, .08);
+  skid.slide.ng.gain.setTargetAtTime(slide * .13, t, .05); skid.slide.nf.frequency.setTargetAtTime(1300 + r * 900, t, .1);
+  skid.wall.ng.gain.setTargetAtTime(wall * .22, t, .03);
+  skid.wind.ng.gain.setTargetAtTime(Math.max(0, r - .35) ** 2 * .55 + (boosting ? .12 : 0), t, .15); skid.wind.nf.frequency.setTargetAtTime(300 + r * 800, t, .15);
 }
-export function engineIdle(on) { if (engine && ctx) engine.g.gain.setTargetAtTime(on ? .09 : 0, ctx.currentTime, .1); }
+export function engineIdle(on) { if (skid && ctx && !on) for (const k in skid) skid[k].ng.gain.setTargetAtTime(0, ctx.currentTime, .05); if (engine && ctx) engine.g.gain.setTargetAtTime(on ? .09 : 0, ctx.currentTime, .1); }
 
 // ---------- one-shots ----------
 function tone(freq, dur, type = 'square', vol = .3, slide = 0, when = 0) {
@@ -98,25 +102,14 @@ export const miniTurbo = () => { tone(500, .25, 'square', .12, 400); burst(.3, 2
 export const boom = (dist) => { const v = Math.max(.05, Math.min(.6, 60 / (dist + 30))); burst(1.2, 400, v, .7); tone(60, .8, 'sine', v, -25); };
 export const itemReady = () => { tone(784, .08, 'square', .14); tone(1175, .18, 'square', .14, 0, .08); };
 export const warn = () => { for (let k = 0; k < 3; k++) tone(720, .12, 'square', .2, -200, k * .18); };
+export const drift = (tier) => { tone([520, 660, 880][tier - 1], .16, 'square', .1, 160); tone([1040, 1320, 1760][tier - 1], .12, 'triangle', .12, 0, .04); };
+export const bun = (n) => { const f = 880 * Math.pow(2, Math.min(n, 10) / 12); tone(f, .07, 'square', .09); tone(f * 1.5, .16, 'square', .08, 0, .055); };
+export const trick = () => { tone(600, .22, 'triangle', .22, 700); tone(1400, .2, 'square', .06, 400, .1); };
 export const lap = () => { tone(660, .12, 'square', .18); tone(990, .25, 'square', .18, 0, .12); };
 export const land = () => burst(.15, 300, .35);
 export const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i === 3 ? .7 : .18, 'square', .18, 0, i * .16));
 
-// ---------- music: an Irish trad-style jig in D ----------
-// An original tune in the shape of a session jig: an A part and a B part, each played twice (AABB),
-// 6/8 time. Flute and fiddle on the tune, guitar strumming chords, bodhrán keeping the beat.
-// Each number is a MIDI note for one quaver; -1 holds the note before it.
-const A = [
-  74, 78, 81, 86, 81, 78,   79, 83, 86, 83, 81, 79,   78, 81, 86, 81, 78, 74,   76, 74, 76, 78, 79, 81,
-  86, 85, 83, 81, 78, 81,   83, 79, 83, 81, 78, 74,   76, 78, 79, 78, 76, 73,   74, -1, -1, 74, -1, -1,
-];
-const Bp = [
-  81, 86, 86, 90, 86, 81,   83, 86, 86, 88, 86, 83,   81, 86, 86, 90, 88, 86,   85, 81, 83, 85, 83, 81,
-  86, 90, 88, 86, 85, 83,   81, 78, 81, 83, 81, 78,   79, 83, 81, 78, 76, 73,   74, -1, -1, 74, -1, -1,
-];
-const CHORDS_A = ['D', 'G', 'D', 'A', 'D', 'G', 'A', 'D'], CHORDS_B = ['D', 'G', 'D', 'A', 'D', 'Bm', 'A', 'D'];
-const VOICE = { D: [50, 57, 62, 66], G: [43, 55, 59, 62], A: [45, 57, 61, 64], Bm: [47, 54, 59, 62] };
-const BEAT = 60 / 116, Q = BEAT / 3;          // dotted crotchet at 116, so a quaver is a third of that
+// ---------- music: see tunes.js for the tunes ----------
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 // ---------- recorded instruments ----------
@@ -183,46 +176,69 @@ function seat(name, pan) {      // each player's place in the room
   return seats[name];
 }
 
+// Which tune, and how it's played. `lift` is the last lap: quicker, and up a tone.
+let tune = TUNES.menu, lift = false, kit = null;
 export function setMusic(on) { musicOn = on; if (ctx && on) { nextNote = ctx.currentTime + .1; } }
-// how a trad player leans on a jig: the first quaver of each three is long, the second is snatched
-const SWING = [0, .16, .04];
+export function playTune(id, last = false) {
+  const t = TUNES[id] || TUNES.menu; if (t === tune && last === lift) return;
+  if (t !== tune) { step = 0; if (ctx) nextNote = Math.max(nextNote, ctx.currentTime + .15); } tune = t; lift = last;
+}
+function setupKit() {
+  const sr = ctx.sampleRate, make = (sec, fn) => { const n = Math.floor(sr * sec), b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0); let lp = 0; for (let i = 0; i < n; i++) { const r = Math.random() * 2 - 1; lp += (r - lp) * .5; d[i] = fn(i / sr, r, r - lp) * Math.min(1, i / 20) * Math.min(1, (n - i) / 60); } return b; };
+  kit = {
+    kick: make(.32, (t, r) => Math.sin(2 * Math.PI * (48 * t + 6.5 * (1 - Math.exp(-t * 28)))) * Math.exp(-t * 11) + r * .35 * Math.exp(-t * 260)),
+    snare: make(.24, (t, r, h) => (Math.sin(2 * Math.PI * 195 * t) * .5 * Math.exp(-t * 26) + h * 1.1 * Math.exp(-t * 19)) * .8),
+    hat: make(.07, (t, r, h) => h * .8 * Math.exp(-t * 85)), open: make(.26, (t, r, h) => h * .6 * Math.exp(-t * 15)), crash: make(1.6, (t, r, h) => h * .7 * Math.exp(-t * 3.2)),
+  };
+}
+function bass(m, t, dur, vol, out) {
+  while (m > 47) m -= 12; const o = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  o.type = 'sawtooth'; o2.type = 'sine'; o.frequency.value = hz(m); o2.frequency.value = hz(m); f.type = 'lowpass'; f.Q.value = 3; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(180, t + Math.min(.3, dur));
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .008); g.gain.setValueAtTime(vol * .8, t + dur * .7); g.gain.linearRampToValueAtTime(0, t + dur); o.connect(f); f.connect(g); o2.connect(g); g.connect(out); for (const q of [o, o2]) { q.start(t); q.stop(t + dur + .02); }
+}
+function synth(m, t, dur, vol, out, cut = 2600) {
+  const f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = 'lowpass'; f.Q.value = 5; f.frequency.setValueAtTime(cut, t); f.frequency.exponentialRampToValueAtTime(cut * .35, t + dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .006); g.gain.exponentialRampToValueAtTime(vol * .15, t + dur); g.gain.linearRampToValueAtTime(0, t + dur + .04); f.connect(g); g.connect(out);
+  for (const c of [-8, 8]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = c; o.connect(f); o.start(t); o.stop(t + dur + .05); }
+}
 export function musicTick() {
   if (!ctx || !musicOn || ctx.state !== 'running') return;
   if (nextNote < ctx.currentTime - .5) nextNote = ctx.currentTime + .05;      // back from the background: don't rush to catch up
-  if (!room) setupRoom();
+  if (!room) setupRoom(); if (!kit) setupKit();
   while (nextNote < ctx.currentTime + .3) {
-    const n = step % 192, bar = Math.floor(n / 6), pos = n % 6, turn = Math.floor(step / 192);
-    const part = bar < 16 ? A : Bp, k = (bar % 8) * 6 + pos, m = part[k];
-    const chord = VOICE[(bar < 16 ? CHORDS_A : CHORDS_B)[bar % 8]];
-    const t = nextNote + Q * SWING[pos % 3] + Math.random() * .008;
-    if (recorded) {
-      if (m > 0) {
-        let len = 1; while (k + len < part.length && part[k + len] === -1) len++;
-        const strong = pos === 0 ? 1 : pos === 3 ? .88 : .7 + Math.random() * .08, cut = part[k - 1] === m || (len === 1 && pos === 0 && bar % 2 === 1);
-        const d = Q * len, whole = bar >= 8 || turn > 0;            // the flute starts alone; the fiddle joins on the repeat
-        const player = (inst, p, vol, out, late, opt) => {
-          const s = t + late;
-          if (cut) { note(inst, p + (inst === 'flute' ? 3 : 2), s, .035, vol * .6, out, { attack: .004, rel: .02 }); note(inst, p, s + .038, d * .97 - .038, vol, out, { attack: .006, ...opt }); }
-          else note(inst, p, s, d * (pos === 2 || pos === 5 ? .82 : .97), vol, out, opt);
-        };
-        player('flute', m, .62 * strong, seat('flute', -.3), 0, { bright: 5200 + strong * 2500, rel: .06, attack: .02 });
-        if (whole) player('fiddle', m - 12, .5 * strong, seat('fiddle', .35), .006 + Math.random() * .01, { bright: 3800 + strong * 2200, bend: pos === 0 && len > 1 ? -.5 : 0, rel: .09, attack: .015 });
-      }
-      const strumAt = (notes, vol, up) => (up ? [...notes].reverse() : notes).forEach((c, i) => note('guitar', c, t + i * (up ? .009 : .014) + Math.random() * .004, pos === 0 ? .55 : .3, vol * (1 - i * .08), seat('guitar', .1), { attack: .002, rel: .15, bright: 4200 }));
-      if (pos === 0) strumAt(chord, .5, false); else if (pos === 3) strumAt(chord.slice(1), .34, false); else if (pos === 5 && bar % 2) strumAt(chord.slice(1), .2, true);
-      const dr = seat('drum', -.08), low = skins.low[step % 3], high = skins.high[step % 3];
-      if (pos === 0) hit(low, t, .8, dr); else if (pos === 3) hit(low, t, .55, dr); else hit(high, t, .14 + Math.random() * .08, dr);
-      if (bar % 8 === 7 && pos === 5) hit(high, t + Q * .45, .2, dr);
-    } else {
-      if (m > 0) {
-        let len = 1; while (k + len < part.length && part[k + len] === -1) len++;
-        whistle(m, t, Q * len * .92, part[k - 1] === m);          // repeated note: put a quick cut on it, as a whistle player would
-        fiddle(m - 12, t, Q * len * .95);
-      }
-      if (pos === 0 || pos === 3) strum(chord, t, pos === 0 ? .2 : .14);
-      else if (pos === 2 || pos === 5) strum(chord.slice(1), t, .07);
-      bodhran(t, pos === 0 ? 1 : pos === 3 ? .75 : .3);
+    const u = tune, B = u.bar, Q = u.q / (lift ? 1.09 : 1), key = lift ? 2 : 0, n = step % (B * 32), bar = Math.floor(n / B), pos = n % B, round = Math.floor(step / (B * 32));
+    const inB = bar >= 16, part = inB ? u.b : u.a, k = (bar % 8) * B + pos, m = part[k], chord = CHORDS[(inB ? u.cb : u.ca)[bar % 8]].map(c => c + key), again = (bar >> 3) % 2 === 1;
+    const t = nextNote + Q * u.swing[pos % u.swing.length] + Math.random() * .005, beat = B === 6 ? 3 : 4, easy = u.feel === 'easy', dark = u.feel === 'dark', full = !easy && (round > 0 || bar >= 4);
+    if (m > 0) {
+      let len = 1; while (k + len < part.length && part[k + len] === -1) len++;
+      const strong = pos === 0 ? 1 : pos % beat === 0 ? .9 : .7 + Math.random() * .08, d = Q * len, same = part[k - 1] === m;
+      const player = (who, p, vol) => {
+        if (who === 'synth') { synth(p, t, d * .92, vol * .17 * strong, seat('synth', -.15)); if (again) synth(p - 12, t, d * .9, vol * .09, seat('synth2', .3), 1500); return; }
+        if (!recorded) { if (who === 'flute') whistle(p, t, d * .92, same); else fiddle(p - 12, t, d * .95); return; }
+        const fl = who === 'flute', out = seat(who, fl ? -.3 : .35), late = fl ? 0 : .006 + Math.random() * .008, low = fl ? 0 : -12, cut = same || (len === 1 && pos === 0 && bar % 2 === 1), opt = fl ? { bright: 5200 + strong * 2500, rel: .06, attack: .016 } : { bright: 4200 + strong * 2400, bend: pos === 0 && len > 1 ? -.5 : 0, rel: .08, attack: .012 };
+        if (cut) { note(who, p + low + (fl ? 3 : 2), t + late, .032, vol * .6 * strong, out, { attack: .004, rel: .02 }); note(who, p + low, t + late + .034, d * .96 - .034, vol * strong, out, opt); } else note(who, p + low, t + late, d * .95, vol * strong, out, opt);
+      };
+      player(u.lead, m + key, .66); if (again || inB) player(u.second, m + key, u.second === 'flute' ? .5 : .55);
+      // a third player finds the harmony underneath when the B part comes round again
+      if (inB && again && pos % 2 === 0 && recorded) { let h = chord.map(c => c + 12).filter(c => c < m + key - 2).pop(); if (h) { while (h < 60) h += 12; note('fiddle', h, t + .01, d * .9, .24, seat('fiddle2', .6), { bright: 3000 }); } }
     }
+    const strum1 = (notes, vol, up) => { if (recorded) (up ? [...notes].reverse() : notes).forEach((c, i) => note('guitar', c, t + i * (up ? .007 : .011) + Math.random() * .003, pos === 0 ? .5 : .24, vol * (1 - i * .08), seat('guitar', .12), { bright: 5200, rel: .1 })); else strum(notes, t, vol * .35); };
+    const dr = seat('drum', -.08), dry = seat('kit', 0), low = skins.low[step % 3], high = skins.high[step % 3], fill = bar % 8 === 7;
+    if (B === 6) {
+      if (pos === 0) strum1(chord, .46); else if (pos === 3) strum1(chord.slice(1), .34); else if (pos === 5 || (u.feel === 'gallop' && pos === 2)) strum1(chord.slice(1), .2, true);
+      hit(pos === 0 || pos === 3 ? low : high, t, pos === 0 ? .7 : pos === 3 ? .5 : .16, dr);
+      if (full) { if (pos === 0) hit(kit.kick, t, .85, dry); if (pos === 3) { hit(kit.snare, t, .42, dry); if (u.feel === 'gallop') hit(kit.kick, t, .4, dry); } if (u.feel === 'gallop' && pos === 5) hit(kit.kick, t, .5, dry); hit(pos === 5 ? kit.open : kit.hat, t, pos % 3 ? .13 : .22, dry); }
+      if (pos === 0) bass(chord[0], t, Q * 2.6, .3, dry); else if (pos === 3) bass(chord[bar % 2 ? 0 : 1], t, Q * 1.8, .24, dry); else if (pos === 5) bass(chord[0], t, Q * .8, .18, dry);
+    } else if (easy) {
+      if (pos === 0 || pos === 4) strum1(chord, .36); else if (pos % 2) strum1(chord.slice(2), .13, true);
+      if (pos === 0) bass(chord[0], t, Q * 3.4, .22, dry); else if (pos === 4) bass(chord[1], t, Q * 2.6, .18, dry); hit(pos % 4 === 0 ? low : high, t, pos === 0 ? .5 : pos === 4 ? .34 : .08, dr);
+    } else {
+      if (dark) { synth(chord[[0, 2, 1, 3, 2, 1, 3, 2][pos]] + 12, t, Q * .9, .045, seat('arp', pos % 2 ? .5 : -.5), 1200 + 900 * Math.sin(step / 40)); bass(chord[0] + (pos === 7 ? 12 : 0), t, Q * .85, pos % 2 ? .2 : .32, dry); }
+      else { if (pos % 4 === 0) strum1(chord, .42); else if (pos % 4 === 2) strum1(chord.slice(1), .3); else if (pos % 4 === 3) strum1(chord.slice(1), .16, true); if (pos % 2 === 0) bass(chord[pos === 4 ? 1 : 0], t, Q * 1.6, pos === 0 ? .32 : .22, dry); hit(pos % 4 === 0 ? low : high, t, pos % 4 === 0 ? .55 : .14, dr); }
+      if (full) { if (pos % 4 === 0 || (dark && pos === 6 && bar % 2)) hit(kit.kick, t, .85, dry); if (pos === 2 || pos === 6) hit(kit.snare, t, dark ? .5 : .36, dry); hit(pos % 4 === 3 ? kit.open : kit.hat, t, pos % 2 ? .24 : .14, dry); }
+    }
+    if (full && fill && pos >= B - 3) hit(kit.snare, t, .2 + .13 * (pos - B + 3), dry);
+    if (!easy && bar % 8 === 0 && pos === 0 && step) hit(kit.crash, t, .26, dry);
     nextNote += Q; step++;
   }
 }
@@ -255,6 +271,7 @@ export const bandFall = (vol) => {      // a skittle, a squawk from a flute
   if (Math.random() < .5) tone(1100 + Math.random() * 700, .3, 'sine', .12 * vol, -700, .04);
   if (Math.random() < .3) tone(70, .5, 'sine', .4 * vol, -25, .05);
 };
+export const baa = (vol) => { if (!ctx || vol < .03) return; const now = ctx.currentTime; if (now - lastFall < .09) return; lastFall = now; const f = 330 + Math.random() * 160; for (let k = 0; k < 5; k++) tone(f * (k % 2 ? 1.07 : 1), .085, 'sawtooth', .11 * vol, -20, k * .065); };
 export const spudFire = () => { burst(.12, 1500, .35, 2); tone(320, .14, 'sine', .3, -220); };
 export const spudHit = () => { burst(.16, 700, .45, 1.5); tone(160, .12, 'sine', .3, -80); };
 export const empty = () => burst(.03, 3000, .12, 2);
@@ -326,8 +343,8 @@ export const munch = () => [0, .12, .24].forEach(w => burst(.07, 1200, .25, 2, w
 // used by automated tests: render some of the music offline and return the samples
 export async function renderMusicForTest(sec) {
   await loading;
-  const keep = { ctx, music, noiseBuf, musicOn, nextNote, step, room, skins }, keepSeats = { ...seats };
-  room = null; for (const k in seats) delete seats[k];
+  const keep = { ctx, music, noiseBuf, musicOn, nextNote, step, room, skins, kit }, keepSeats = { ...seats };
+  room = kit = null; for (const k in seats) delete seats[k];
   const off = new OfflineAudioContext(1, 44100 * sec, 44100);
   ctx = off; music = off.createGain(); music.gain.value = .22; music.connect(off.destination);
   noiseBuf = off.createBuffer(1, 44100, 44100); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -335,6 +352,6 @@ export async function renderMusicForTest(sec) {
   Object.defineProperty(off, 'state', { value: 'running' });
   const end = sec - .3; let t = 0; while (t < end) { Object.defineProperty(off, 'currentTime', { value: t, configurable: true }); musicTick(); t += .2; }
   const buf = await off.startRendering();
-  ({ ctx, music, noiseBuf, musicOn, nextNote, step, room, skins } = keep); for (const k in seats) delete seats[k]; Object.assign(seats, keepSeats);
+  ({ ctx, music, noiseBuf, musicOn, nextNote, step, room, skins, kit } = keep); for (const k in seats) delete seats[k]; Object.assign(seats, keepSeats);
   return Array.from(buf.getChannelData(0));
 }

@@ -1,6 +1,6 @@
 // Derry power-ups: what each one is called, its icon, how likely it is, and what it looks like out on the road.
 import * as THREE from '../lib/three.module.min.js';
-import { mat, textTex } from './world.js';
+import { mat, textTex } from './kit.js';
 
 // weights: [when leading, in the middle, at the back]
 export const ITEMS = {
