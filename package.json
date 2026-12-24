@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "check": "node scripts/check.mjs",
-    "test": "node --test --test-concurrency=1 --test-timeout=60000 test/*.test.mjs",
+    "test": "node --test --test-concurrency=2 --test-timeout=60000 test/*.test.mjs",
     "deploy": "wrangler deploy --env=\"\"",
     "deploy:staging": "wrangler deploy --env staging"
   },

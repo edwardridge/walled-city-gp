@@ -36,10 +36,10 @@ const cyl = (r1, r2, h, m, seg = 12, x = 0, y = 0, z = 0) => { const o = new THR
 // a pitched roof: base 1x1 at y=0, ridge along x at y=1
 function roofGeometry() {
   const v = [
-    -.5, 0, -.5, .5, 0, -.5, .5, 1, 0, -.5, 0, -.5, .5, 1, 0, -.5, 1, 0,      // front slope
-    .5, 0, .5, -.5, 0, .5, -.5, 1, 0, .5, 0, .5, -.5, 1, 0, .5, 1, 0,         // back slope
-    -.5, 0, .5, -.5, 0, -.5, -.5, 1, 0,                                     // gable
-    .5, 0, -.5, .5, 0, .5, .5, 1, 0,                                        // gable
+    -.5, 0, -.5, .5, 1, 0, .5, 0, -.5, -.5, 0, -.5, -.5, 1, 0, .5, 1, 0,      // front slope (corners run anticlockwise seen from outside)
+    .5, 0, .5, -.5, 1, 0, -.5, 0, .5, .5, 0, .5, .5, 1, 0, -.5, 1, 0,         // back slope
+    -.5, 0, .5, -.5, 1, 0, -.5, 0, -.5,                                     // gable
+    .5, 0, -.5, .5, 1, 0, .5, 0, .5,                                        // gable
   ];
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
@@ -123,14 +123,50 @@ function makeTextures() {
     g.strokeStyle = 'rgba(160,190,210,0.55)'; g.lineWidth = 2;
     for (let i = 0; i < 70; i++) { const x = Math.random() * w, y = Math.random() * h, l = 10 + Math.random() * 30; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 3, x + l, y); g.stroke(); }
   });
-  return { asphalt, paving, cobbles, facade, gothic, clock, chevron, checker, water, hazard };
+  // which panes are lit after dark, lined up with the facade above
+  const windows = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    for (const [c, r] of [[0, 0], [2, 0], [1, 1], [2, 1]]) { const x = 14 + c * 38, y = 18 + r * 52; g.fillStyle = r ? '#ffffff' : '#d9a066'; g.fillRect(x, y, 20, 30); g.fillStyle = '#000'; g.fillRect(x + 9, y, 2, 30); g.fillRect(x, y + 14, 20, 2); }
+  }, false);
+  return { asphalt, paving, cobbles, facade, gothic, clock, chevron, checker, water, hazard, windows };
+}
+
+// a soft round glow, used for pools of light
+let _glow;
+export function glowTex() {
+  return _glow ||= canvasTex(64, 64, (g) => { const q = g.createRadialGradient(32, 32, 1, 32, 32, 32); q.addColorStop(0, 'rgba(255,255,255,1)'); q.addColorStop(.4, 'rgba(255,255,255,.42)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); }, false);
+}
+
+// Most of the city never moves, so everything that shares a paint colour is baked into one mesh:
+// hundreds of separate draws become a few dozen, which is what phones struggle with.
+function bakeStatic(scene) {
+  scene.updateMatrixWorld(true);
+  const byMat = new Map();
+  scene.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.renderOrder || o.material.transparent) return;
+    for (let q = o; q; q = q.parent) if (q.userData.live || q.userData.noShadow || q.userData.noCast) return;
+    if (!byMat.has(o.material)) byMat.set(o.material, []);
+    byMat.get(o.material).push(o);
+  });
+  for (const [material, list] of byMat) {
+    if (list.length < 2) continue;
+    const parts = list.map(o => (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld));
+    const total = parts.reduce((t, g) => t + g.attributes.position.count, 0), geo = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]]) {
+      const out = new Float32Array(total * size); let at = 0;
+      for (const g of parts) { const a = g.attributes[name]; if (a) out.set(a.array.subarray(0, a.count * size), at); at += g.attributes.position.count * size; }
+      geo.setAttribute(name, new THREE.BufferAttribute(out, size));
+    }
+    for (const o of list) o.removeFromParent();
+    scene.add(new THREE.Mesh(geo, material));
+  }
 }
 
 // ---------- the world ----------
 export function buildWorld(scene, track) {
   const { N, P, T, R, W, Z, Y, bridge } = track;
   const tex = makeTextures();
-  const animated = [];
+  const animated = [], snowy = [];      // snowy: things that change colour when it snows
   const R1 = rng(7);
 
   // sky, fog and light
@@ -143,13 +179,14 @@ export function buildWorld(scene, track) {
   });
   const sky = new THREE.Mesh(skyGeo, skyMat); sky.renderOrder = -1; scene.add(sky);
   scene.fog = new THREE.Fog('#d9ebef', 260, 1500);
-  scene.add(new THREE.HemisphereLight('#dcefff', '#7a9a5c', 1.6));
-  const sun = new THREE.DirectionalLight('#fff1d6', 2.2); sun.position.set(-300, 500, 250); scene.add(sun);
+  const hemi = new THREE.HemisphereLight('#dcefff', '#7a9a5c', 1.6); scene.add(hemi);
+  const sun = new THREE.DirectionalLight('#fff1d6', 2.2); sun.position.set(-300, 500, 250); scene.add(sun, sun.target);
+  const cloudMat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#c9d7e0', fog: false }), hillMat = new THREE.MeshLambertMaterial({ color: '#6d8f72', flatShading: true });
 
   // clouds
   {
     const g = new THREE.IcosahedronGeometry(1, 1);
-    const im = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#c9d7e0', fog: false }), 90);
+    const im = new THREE.InstancedMesh(g, cloudMat, 90); im.userData.noShadow = true;
     const o = new THREE.Object3D(); let k = 0;
     for (let c = 0; c < 18; c++) {
       const a = R1() * Math.PI * 2, r = 500 + R1() * 900, cx = Math.cos(a) * r, cz = Math.sin(a) * r, cy = 230 + R1() * 120;
@@ -165,7 +202,7 @@ export function buildWorld(scene, track) {
   // distant hills of Donegal and Tyrone
   {
     const g = new THREE.ConeGeometry(1, 1, 7, 1);
-    const im = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: '#6d8f72', flatShading: true }), 40);
+    const im = new THREE.InstancedMesh(g, hillMat, 40); im.userData.noShadow = true;
     const o = new THREE.Object3D();
     for (let i = 0; i < 40; i++) {
       const a = i / 40 * Math.PI * 2 + R1() * .1, r = 1150 + R1() * 350;
@@ -180,42 +217,49 @@ export function buildWorld(scene, track) {
   {
     const size = 1600, seg = 290;
     const g = new THREE.PlaneGeometry(size, size, seg, seg); g.rotateX(-Math.PI / 2);
-    const pos = g.attributes.position, col = new Float32Array(pos.count * 3);
+    const pos = g.attributes.position, col = new Float32Array(pos.count * 3), snowCol = new Float32Array(pos.count * 3), white = new THREE.Color('#f4f8ff');
     const c = new THREE.Color(), grassA = new THREE.Color('#79b350'), grassB = new THREE.Color('#5d9b45'), hill = new THREE.Color('#6f9a4f'),
       mud = new THREE.Color('#b8ad87'), stone = new THREE.Color('#b9ad9b'), pave = new THREE.Color('#c8bba3'), path = new THREE.Color('#a9a8a2');
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i) - 40, z = pos.getZ(i) + 100;
       pos.setX(i, x); pos.setZ(i, z);
-      const h = track.groundHeight(x, z); pos.setY(i, h);
+      const h = track.groundHeight(x, z);
       const n = Math.sin(x / 23) * Math.cos(z / 19) * .5 + .5;
       c.copy(grassA).lerp(grassB, n).lerp(hill, Math.min(1, Math.max(0, (h - 10) / 40)));
       const rd = Math.abs(x - riverX(z));
       if (rd < RIVER_HALF + 10) c.lerp(mud, 1 - Math.max(0, (rd - RIVER_HALF) / 10));
       const e = wallE(x, z); if (e < 1.02) c.copy(stone);
       const nr = track.near(x, z, 2);
+      let sink = 0, paved = e < 1.02;
       if (nr && !bridge[nr.i]) {
         const half = W[nr.i] / 2;
+        if (nr.d < half + 1) sink = .38;                       // the land's grid is coarse: keep it from poking up through the road
+        paved ||= nr.d < half + 6;
         if (isOpen(Z[nr.i]) && nr.d < half + 22) c.copy(pave);
         else if (nr.d < half + 6) c.copy(path);
       }
+      pos.setY(i, h - sink);
       col.set([c.r, c.g, c.b], i * 3);
+      c.lerp(white, paved ? .55 : rd < RIVER_HALF + 4 ? .3 : .9); snowCol.set([c.r, c.g, c.b], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    const summer = g.attributes.color, winter = new THREE.BufferAttribute(snowCol, 3);
+    snowy.push((on) => g.setAttribute('color', on ? winter : summer));
+    const land = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); land.userData.noCast = true; scene.add(land);
   }
 
   // the Foyle
+  const waterMat = new THREE.MeshLambertMaterial({ color: '#2f78a8', map: tex.water });
   {
     const g = new THREE.PlaneGeometry(4000, 4000); g.rotateX(-Math.PI / 2);
     tex.water.repeat.set(160, 160);
-    const m = new THREE.MeshLambertMaterial({ color: '#2f78a8', map: tex.water });
-    const w = new THREE.Mesh(g, m); w.position.y = -0.4; scene.add(w);
+    const w = new THREE.Mesh(g, waterMat); w.userData.noShadow = true; w.position.y = -0.4; scene.add(w);
     animated.push((dt) => { tex.water.offset.y -= dt * 0.02; tex.water.offset.x += dt * 0.004; });
   }
 
   // ---------- the road ----------
-  const roadMats = { asphalt: mat('#ffffff', { map: tex.asphalt }), paving: mat('#ffffff', { map: tex.paving }), cobbles: mat('#ffffff', { map: tex.cobbles }) };
+  const roadMats = { asphalt: new THREE.MeshLambertMaterial({ map: tex.asphalt }), paving: new THREE.MeshLambertMaterial({ map: tex.paving }), cobbles: new THREE.MeshLambertMaterial({ map: tex.cobbles }) };
   const kindOf = (z) => isOpen(z) ? 'paving' : z === 'walls' ? 'cobbles' : 'asphalt';
   tex.paving.repeat.set(1, 1); tex.cobbles.repeat.set(1, 1);
   {
@@ -230,13 +274,15 @@ export function buildWorld(scene, track) {
       const open = k !== 'asphalt';
       const u = open ? [-W[i] / 16, W[i] / 16, W[j] / 16, -W[j] / 16] : [0, 1, 1, 0];
       const vv = open ? [v0 * 1.0, v0, v1, v1] : [v0, v0, v1, v1];
-      lists[k].push([a, b, c, d, u, vv]);
+      // each slab is two halves meeting on the centre line, so the line stays straight where the road widens
+      const mid = (p, q) => p.map((x, n) => (x + q[n]) / 2), m0 = mid(a, b), m1 = mid(d, c), u0 = (u[0] + u[1]) / 2, u1 = (u[2] + u[3]) / 2;
+      lists[k].push([a, m0, m1, d, [u[0], u0, u1, u[3]], vv], [m0, b, c, m1, [u0, u[1], u[2], u1], vv]);
     }
     for (const k in lists) {
       const pos = [], uv = [];
       for (const [a, b, c, d, u, v] of lists[k]) {
-        pos.push(...a, ...c, ...b, ...a, ...d, ...c);
-        uv.push(u[0], v[0], u[2], v[2], u[1], v[1], u[0], v[0], u[3], v[3], u[2], v[2]);
+        pos.push(...a, ...b, ...c, ...a, ...c, ...d);      // anticlockwise from above, or the road faces the ground and is never drawn
+        uv.push(u[0], v[0], u[1], v[1], u[2], v[2], u[0], v[0], u[2], v[2], u[3], v[3]);
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -266,6 +312,7 @@ export function buildWorld(scene, track) {
     scene.add(new THREE.Mesh(g, mat('#b9b8b2', { side: THREE.DoubleSide })));
   }
 
+  const lampMat = new THREE.MeshLambertMaterial({ color: '#2f3a40', emissive: '#ffcf87', emissiveIntensity: .12 }), nightOnly = [];
   const posts = [], rails = new Beams(mat('#e8edf0'), .12), barriers = [], lamps = [];
   // Craigavon's lower deck: its own road, a retaining wall where it drops below the main road, railings over the water
   const LO = track.lower;
@@ -277,9 +324,9 @@ export function buildWorld(scene, track) {
       const seg = Math.hypot(P[h].x - P[g].x, P[h].z - P[g].z);
       const e = (n, s, off, dy) => [P[n].x + R[n].x * s * off, Y[n] + dy, P[n].z + R[n].z * s * off];
       const a = e(g, -1, W[g] / 2, .04), b = e(g, 1, W[g] / 2, .04), c = e(h, 1, W[h] / 2, .04), d = e(h, -1, W[h] / 2, .04);
-      pos.push(...a, ...c, ...b, ...a, ...d, ...c);
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
       const v0 = dist / 8, v1 = (dist + seg) / 8; dist += seg;
-      uv.push(0, v0, 1, v1, 1, v0, 0, v0, 0, v1, 1, v1);
+      uv.push(0, v0, 1, v0, 1, v1, 0, v0, 1, v1, 0, v1);
       // retaining wall on the main road's edge wherever the lower road has dropped away
       const m = LO.a + k, mn = m + 1, gap = Y[m] - Y[g];
       if (gap > .3 && !bridge[m] && !bridge[g] && LO.offAt(k) - LO.width / 2 > W[m] / 2 + .2) {
@@ -297,7 +344,7 @@ export function buildWorld(scene, track) {
       }
     }
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); rg.computeVertexNormals();
-    const lowMat = new THREE.MeshLambertMaterial({ map: tex.asphalt, color: '#c9c9c9', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const lowMat = new THREE.MeshLambertMaterial({ map: tex.asphalt, color: '#c9c9c9' });
     const rm = new THREE.Mesh(rg, lowMat); rm.renderOrder = 1; scene.add(rm);
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wall, 3)); wg.computeVertexNormals();
     scene.add(new THREE.Mesh(wg, mat('#8f877b', { side: THREE.DoubleSide })));
@@ -357,15 +404,18 @@ export function buildWorld(scene, track) {
     });
     o.rotation.set(0, 0, 0);
     scene.add(bm);
-    // lamp posts
+    // lamp posts, each with a pool of light on the road for after dark
+    const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex(), color: '#ffb861', transparent: true, opacity: .5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), lamps.length);
+    pool.renderOrder = 2; pool.visible = false; nightOnly.push(pool);
     const lp = new THREE.InstancedMesh(new THREE.CylinderGeometry(.12, .16, 6, 6), mat('#2f3a40'), lamps.length);
-    const lh = new THREE.InstancedMesh(new THREE.BoxGeometry(.5, .3, 1.4), mat('#2f3a40', { emissive: '#3a2e10' }), lamps.length);
+    const lh = new THREE.InstancedMesh(new THREE.BoxGeometry(.5, .3, 1.4), lampMat, lamps.length);
     lamps.forEach(({ i, s }, k) => {
       const off = W[i] / 2 + 1.2, x = P[i].x + R[i].x * s * off, z = P[i].z + R[i].z * s * off;
       o.position.set(x, Y[i] + 3.2, z); o.rotation.set(0, 0, 0); o.updateMatrix(); lp.setMatrixAt(k, o.matrix);
       o.position.set(x - R[i].x * s * .6, Y[i] + 6.1, z - R[i].z * s * .6); o.rotation.set(0, Math.atan2(R[i].x, R[i].z), 0); o.updateMatrix(); lh.setMatrixAt(k, o.matrix);
+      o.position.set(P[i].x + R[i].x * s * (off - 3.5), Y[i] + .12, P[i].z + R[i].z * s * (off - 3.5)); o.updateMatrix(); pool.setMatrixAt(k, o.matrix);
     });
-    scene.add(lp, lh);
+    scene.add(lp, lh, pool);
   }
 
   // ---------- landmarks ----------
@@ -619,7 +669,7 @@ export function buildWorld(scene, track) {
   }
 
   // ---------- houses ----------
-  const houses = [];
+  const houses = [], houseMat = new THREE.MeshLambertMaterial({ map: tex.facade, emissiveMap: tex.windows, emissive: '#ffc46b', emissiveIntensity: 0 });
   const palette = ['#e5b04a', '#c8553d', '#6a9fb5', '#efe3c8', '#93bd98', '#d88a9b', '#f3f1ea', '#8b6fa6', '#e07a3f', '#7fb3c9', '#d9c25d', '#b5d0a8'].map(c => new THREE.Color(c));
   const clearOf = (x, z, r) => keepClear.every(([cx, cz, cr]) => Math.hypot(x - cx, z - cz) > cr + r);
   const roadClear = (x, z, r) => { const n = track.near(x, z, 2); return !n || n.d > W[n.i] / 2 + 3 + r; };
@@ -660,9 +710,10 @@ export function buildWorld(scene, track) {
     addHouse(x, z, yaw, 8 + R1() * 2, 8 + R1() * 2, inside ? 9 + R1() * 4 : 6 + R1() * 3);
   }
   {
-    const body = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), new THREE.MeshLambertMaterial({ map: tex.facade }), houses.length);
-    const roof = new THREE.InstancedMesh(roofGeometry(), slate, houses.length);
-    const roofColors = [new THREE.Color('#4a5260'), new THREE.Color('#5d4a42'), new THREE.Color('#3f4752'), new THREE.Color('#6a5a52')];
+    const body = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0), houseMat, houses.length);
+    const roof = new THREE.InstancedMesh(roofGeometry(), new THREE.MeshLambertMaterial({ color: '#ffffff' }), houses.length);
+    const roofColors = ['#5b6575', '#7a5a4c', '#4d5868', '#86604f'].map(c => new THREE.Color(c)), snowRoof = new THREE.Color('#eef4fc');
+    snowy.push((on) => { houses.forEach((h, k) => roof.setColorAt(k, on ? snowRoof : roofColors[k % 4])); roof.instanceColor.needsUpdate = true; });
     const o = new THREE.Object3D();
     houses.forEach((h, k) => {
       o.position.set(h.x, h.y - 3, h.z); o.rotation.set(0, h.yaw, 0); o.scale.set(h.w, h.h + 3, h.d); o.updateMatrix(); body.setMatrixAt(k, o.matrix); body.setColorAt(k, h.c);
@@ -742,13 +793,15 @@ export function buildWorld(scene, track) {
       if (houses.some(h => Math.abs(h.x - x) < h.r + 2 && Math.abs(h.z - z) < h.r + 2)) continue;
       trees.push([x, z, track.groundHeight(x, z), 4 + R1() * 4]);
     }
-    const leaf = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat('#3f8a3a', { flatShading: true }), trees.length);
+    const leaf = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true }), trees.length);
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.25, .35, 1, 5), mat('#6b4a2b'), trees.length);
-    const o = new THREE.Object3D(); const lc = [new THREE.Color('#3f8a3a'), new THREE.Color('#5aa043'), new THREE.Color('#2f7440')];
+    const o = new THREE.Object3D(); const lc = [new THREE.Color('#4d9a41'), new THREE.Color('#6db04c'), new THREE.Color('#3b8348')];
     trees.forEach(([x, z, y, s], k) => {
       o.position.set(x, y + s * .5, z); o.scale.set(1, s, 1); o.rotation.set(0, 0, 0); o.updateMatrix(); trunk.setMatrixAt(k, o.matrix);
       o.position.set(x, y + s * 1.05, z); o.scale.set(s * .55, s * .7, s * .55); o.rotation.y = k; o.updateMatrix(); leaf.setMatrixAt(k, o.matrix); leaf.setColorAt(k, lc[k % 3]);
     });
+    const snowLeaf = lc.map(c => c.clone().lerp(new THREE.Color('#f4f8ff'), .75));
+    snowy.push((on) => { trees.forEach((_, k) => leaf.setColorAt(k, (on ? snowLeaf : lc)[k % 3])); leaf.instanceColor.needsUpdate = true; });
     scene.add(leaf, trunk);
   }
 
@@ -758,7 +811,7 @@ export function buildWorld(scene, track) {
     for (let k = 0; k < 3; k++) {
       const g = new THREE.Group();
       g.add(box(3, 1.2, 8, mat(k === 1 ? '#c0392b' : '#f4f4f4'), 0, .2, 0), box(2.4, 1.6, 3, mat('#1d3557'), 0, 1.4, -.5));
-      scene.add(g); boats.push({ g, z: -300 + k * 260, v: (k % 2 ? 1 : -1) * (3 + k), lane: (k - 1) * 12 });
+      g.userData.live = true; scene.add(g); boats.push({ g, z: -300 + k * 260, v: (k % 2 ? 1 : -1) * (3 + k), lane: (k - 1) * 12 });
     }
     const gullGeo = new THREE.BufferGeometry();
     gullGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, .3, 0, 0, 0, 0, 0, 0, 0, 1, .3, 0], 3));
@@ -803,8 +856,25 @@ export function buildWorld(scene, track) {
     const rm = new THREE.Mesh(g.toNonIndexed(), new THREE.MeshLambertMaterial({ map: tex.hazard, side: THREE.DoubleSide })); rm.geometry.computeVertexNormals(); scene.add(rm);
   }
 
+  // carved pumpkins along the Walls and round the squares, for Halloween only
+  {
+    const spots = [];
+    for (let i = 0; i < N; i += 5) { if (!(Z[i] === 'walls' || Z[i] === 'square' || Z[i] === 'diamond')) continue; for (const s of [-1, 1]) spots.push([P[i].x + R[i].x * s * (W[i] / 2 + 1.5), Y[i] + .75, P[i].z + R[i].z * s * (W[i] / 2 + 1.5), Math.atan2(-R[i].x * s, -R[i].z * s)]); }
+    const face = canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#7a2c00'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd34d'; for (const x of [16, 40]) { g.beginPath(); g.moveTo(x, 28); g.lineTo(x + 8, 14); g.lineTo(x + 14, 28); g.fill(); } g.beginPath(); g.moveTo(12, 34); g.lineTo(22, 40); g.lineTo(27, 35); g.lineTo(33, 40); g.lineTo(38, 35); g.lineTo(44, 40); g.lineTo(58, 34); g.quadraticCurveTo(36, 62, 12, 34); g.fill(); }, false);
+    const pk = new THREE.InstancedMesh(new THREE.SphereGeometry(.85, 12, 8).rotateY(-Math.PI * .22).scale(1, .82, 1), new THREE.MeshLambertMaterial({ color: '#ff8a1f', emissive: '#ffffff', emissiveMap: face, emissiveIntensity: .9 }), spots.length), o = new THREE.Object3D();
+    spots.forEach(([x, y, z, a], k) => { o.position.set(x, y, z); o.rotation.y = a; o.updateMatrix(); pk.setMatrixAt(k, o.matrix); });
+    pk.visible = false; scene.add(pk); snowy.pumpkins = pk;
+  }
+
+  bakeStatic(scene);
+  scene.traverse((o) => {
+    if (!o.isMesh || o === sky || o.userData.noShadow || o.material.transparent || Array.isArray(o.material)) return;
+    o.receiveShadow = true; o.castShadow = !o.userData.noCast && o.renderOrder === 0;
+  });
+
   return {
-    cannons,
+    cannons, sun, hemi, sky: skyMat.uniforms, clouds: cloudMat, hills: hillMat, water: waterMat, houses: houseMat, lamps: lampMat, nightOnly, pumpkins: snowy.pumpkins,
+    setSnow(on) { for (const f of snowy) f(on); },
     update(dt, t) { for (const f of animated) f(dt, t); },
   };
 }

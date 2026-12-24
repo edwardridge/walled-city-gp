@@ -53,14 +53,15 @@ export function buildBand(scene, track) {
   const men = plan.map(([kind, back, side], n) => ({ kind, back, side, n, mode: 'march', x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, tip: 0, tx: 1, tz: 0, spin: 0, t: 0, byPlayer: false }));
 
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const inst = (geo, m, n) => { const im = new THREE.InstancedMesh(geo, m, n); im.frustumCulled = false; scene.add(im); return im; };
+  const all = new THREE.Group(); scene.add(all);
+  const inst = (geo, m, n) => { const im = new THREE.InstancedMesh(geo, m, n); im.frustumCulled = false; im.castShadow = !m.transparent; all.add(im); return im; };
   const kinds = {};
   for (const k of ['leader', 'pole', 'flute', 'drum']) { const list = men.filter(m => m.kind === k); kinds[k] = { list, mesh: inst(person(k), mat, list.length) }; }
   const legs = inst(merge([[bx(.18, .8, .2), '#1b1d2b', 0, -.36, 0], [bx(.19, .1, .32), '#0c0c0c', 0, -.75, .05]]), mat, men.length * 2);
   const shade = inst(new THREE.CircleGeometry(.5, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .28, depthWrite: false }), men.length);
   shade.renderOrder = 3;
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(2.45, 1.2), new THREE.MeshLambertMaterial({ map: textTex('WALLED CITY FLUTE BAND', 512, 224, '#5a2587', '#ffb347', '900 60px Bungee, Impact, sans-serif'), side: THREE.DoubleSide }));
-  scene.add(banner);
+  all.add(banner);
 
   // where a marcher belongs at time t: up one side, wheel round, back down the other
   function slot(m, t, o) {
@@ -87,6 +88,7 @@ export function buildBand(scene, track) {
 
   const band = {
     men, pos: new THREE.Vector3(C.x, C.y, C.z), playing: true,
+    show(on) { all.visible = on; },
     reset() { for (const m of men) { m.mode = 'march'; m.tip = 0; m.t = 0; } drop = 0; },
     // cars: [{x, z, y, vx, vz, ends: [ax, az, bx, bz], hw, isPlayer}]; onHit(car index, marcher) for each one a car knocks over,
     // onFall(byPlayer) for every marcher that goes down

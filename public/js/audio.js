@@ -43,7 +43,7 @@ export function setMuted(m) {
 }
 
 // ---------- engine ----------
-const ENGINE = { daihatsu: [78, 2.4, 'square'], mercedes: [36, 1.1, 'sawtooth'], nissan: [55, 1.6, 'sawtooth'] };
+const ENGINE = { daihatsu: [78, 2.4, 'square'], mercedes: [36, 1.1, 'sawtooth'], nissan: [55, 1.6, 'sawtooth'], taxi: [42, 1.2, 'sawtooth'], poke: [66, 1.8, 'square'], tractor: [27, .9, 'square'] };
 export function startEngine(key) {
   if (!ctx) return;
   stopEngine();
@@ -96,6 +96,8 @@ export const scrape = () => burst(.12, 2600, .12, 3);
 export const boost = () => { burst(.6, 3000, .25); tone(300, .5, 'sawtooth', .08, 500); };
 export const miniTurbo = () => { tone(500, .25, 'square', .12, 400); burst(.3, 2500, .15); };
 export const boom = (dist) => { const v = Math.max(.05, Math.min(.6, 60 / (dist + 30))); burst(1.2, 400, v, .7); tone(60, .8, 'sine', v, -25); };
+export const itemReady = () => { tone(784, .08, 'square', .14); tone(1175, .18, 'square', .14, 0, .08); };
+export const warn = () => { for (let k = 0; k < 3; k++) tone(720, .12, 'square', .2, -200, k * .18); };
 export const lap = () => { tone(660, .12, 'square', .18); tone(990, .25, 'square', .18, 0, .12); };
 export const land = () => burst(.15, 300, .35);
 export const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i === 3 ? .7 : .18, 'square', .18, 0, i * .16));

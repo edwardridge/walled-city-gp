@@ -12,6 +12,13 @@ export async function available() {
   } catch (e) { return false; }
 }
 
+// the fastest-laps board
+export async function records() { try { const r = await fetch('api/records', { cache: 'no-store' }); return r.ok ? (await r.json()).records : null; } catch (e) { return null; } }
+export async function postRecord(rec) { try { const r = await fetch('api/records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rec) }); return r.ok ? await r.json() : null; } catch (e) { return null; } }
+
+// a random key for this visit, so the room can give you your seat back if your signal drops mid-race
+const seat = Array.from(crypto.getRandomValues(new Uint32Array(3)), v => v.toString(36)).join('');
+
 export const serverNow = () => Date.now() + offset;
 export const isOpen = () => !!ws && ws.readyState === 1;
 
@@ -25,7 +32,7 @@ function open() {
   handlers.status?.('connecting');
   ws.onopen = () => {
     bestRtt = 1e9;
-    send({ t: 'hello', ...hello });
+    send({ t: 'hello', ...hello, seat });
     for (let k = 0; k < 5; k++) setTimeout(ping, k * 150);
     clearInterval(pingTimer); pingTimer = setInterval(ping, 3000);
     handlers.status?.('online');
@@ -50,4 +57,4 @@ function ping() { send({ t: 'ping', c: Date.now() }); }
 
 export function send(m) { if (isOpen()) ws.send(JSON.stringify(m)); }
 export function updateMe(me) { hello = { ...hello, ...me }; send({ t: 'me', ...me }); }
-export function disconnect() { wantOpen = false; clearInterval(pingTimer); try { ws && ws.close(); } catch (e) { } ws = null; }
+export function disconnect() { wantOpen = false; clearInterval(pingTimer); try { ws && ws.close(1000); } catch (e) { } ws = null; }

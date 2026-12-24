@@ -4,8 +4,8 @@ import { mat, textTex } from './world.js';
 
 // weights: [when leading, in the middle, at the back]
 export const ITEMS = {
-  shamrock: { name: 'Shamrock', what: 'Speed boost', w: [3, 3, 4] },
-  pint: { name: 'The black stuff', what: 'Slippy spill behind you', w: [4, 2, 1] },
+  shamrock: { name: 'Shamrock', what: 'Speed boost. Save it for a straight', w: [3, 3, 4] },
+  pint: { name: 'The black stuff', what: 'Drop a slippy spill behind you', w: [4, 2, 1] },
   meg: { name: 'Roaring Meg', what: 'Fires at the car in front', w: [1, 3, 3] },
 };
 export const ITEM_KEYS = Object.keys(ITEMS);
