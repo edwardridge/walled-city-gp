@@ -13,7 +13,7 @@ export async function available() {
 }
 
 // the fastest-laps board
-export async function records() { try { const r = await fetch('api/records', { cache: 'no-store' }); return r.ok ? (await r.json()).records : null; } catch (e) { return null; } }
+export async function records(track) { try { const r = await fetch('api/records?track=' + track, { cache: 'no-store' }); return r.ok ? (await r.json()).records : null; } catch (e) { return null; } }
 export async function postRecord(rec) { try { const r = await fetch('api/records', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(rec) }); return r.ok ? await r.json() : null; } catch (e) { return null; } }
 
 // a random key for this visit, so the room can give you your seat back if your signal drops mid-race

@@ -1,6 +1,6 @@
 # Walled City Grand Prix
 
-A cartoon kart race round Derry: over the Peace Bridge, either deck of Craigavon Bridge, through the Walls and round the Diamond. Six cars, from a two-tone Mercedes to a tractor and an ice cream van. On your own: a four-race Grand Prix (summer's day, sunset, Halloween night, Christmas Eve), a single race, or a time trial against your own ghost. Online: up to six people, with computer drivers in the empty places.
+A cartoon kart race on four tracks: the Walled City of Derry (over the Peace Bridge, either deck of Craigavon Bridge, through the Walls and round the Diamond), the Causeway Coast, Foyle Docks and the mountain roads of Inishowen. Six cars, from a two-tone Mercedes to a tractor and an ice cream van. Drift for boosts, do tricks off the ramps, and collect wee buns for top speed. On your own: a Grand Prix over all four tracks, a single race, or a time trial against your own ghost. Online: up to six people, with computer drivers in the empty places.
 
 ## Run it locally
 

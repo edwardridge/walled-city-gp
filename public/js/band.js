@@ -3,7 +3,7 @@
 // Where each marcher should be depends only on the race clock, so every phone in an online race sees the same parade;
 // who has been knocked over is worked out on each phone from the cars it can see.
 import * as THREE from '../lib/three.module.min.js';
-import { textTex } from './world.js';
+import { textTex } from './kit.js';
 
 const SPEED = 2.4, HALF = 19, TURN = 3.2, SIZE = 1.2, GRAV = 20;      // marching pace, half the route's length, turning circle, height
 const LOOP = 4 * HALF + 2 * Math.PI * TURN;
@@ -25,6 +25,14 @@ function merge(parts) {
 }
 const bx = (w, h, d) => new THREE.BoxGeometry(w, h, d), cy = (a, b, h, n = 10) => new THREE.CylinderGeometry(a, b, h, n);
 const SUIT = '#23263a', ORANGE = '#f58220', SKIN = '#e8b896', GOLD = '#f2c230', WHITE = '#f7f4ea';
+// a sheep: a woolly lump on four black legs, looking where it's going
+function sheep() {
+  const wool = '#f3efe4', p = [], lump = (r, x, y, z) => p.push([new THREE.IcosahedronGeometry(r, 1), wool, x, y, z]);
+  lump(.42, 0, .78, .12); lump(.44, 0, .82, -.26); lump(.36, .17, .9, -.05); lump(.36, -.17, .9, -.08); lump(.2, 0, 1.16, .5);
+  p.push([bx(.24, .26, .36), '#26221f', 0, 1.02, .68], [bx(.5, .07, .12), '#26221f', 0, 1.12, .58], [bx(.05, .06, .03), '#ffffff', .09, 1.08, .865], [bx(.05, .06, .03), '#ffffff', -.09, 1.08, .865], [bx(.14, .16, .1), '#d8342c', .3, .98, -.3]);
+  for (const s of [-1, 1]) for (const z of [-.36, .3]) p.push([bx(.1, .5, .1), '#26221f', s * .2, .25, z]);
+  return merge(p);
+}
 function person(kind) {
   const p = [
     [bx(.5, .68, .3), SUIT, 0, 1.12, 0], [bx(.16, .3, .02), WHITE, 0, 1.3, .155],
@@ -45,23 +53,25 @@ function person(kind) {
 }
 
 export function buildBand(scene, track) {
+  const flock = track.parade.kind === 'sheep';
   const { i: at } = track.parade, C = track.P[at], out = track.R[at], along = track.T[at];
   // the ranks: [kind, metres behind the leader, sideways]
   const plan = [['leader', 0, 0], ['pole', 1.8, -1.25], ['pole', 1.8, 1.25]];
   for (let k = 0; k < 3; k++) for (const s of [-1.2, 0, 1.2]) plan.push(['flute', 3.6 + k * 1.5, s]);
   plan.push(['drum', 8.4, -1], ['drum', 8.4, 1]);
+  if (flock) { plan.length = 0; for (let k = 0; k < 16; k++) plan.push(['sheep', k * 1.25 + (k % 3) * .5, ((k * 7) % 5 - 2) * .95]); }
   const men = plan.map(([kind, back, side], n) => ({ kind, back, side, n, mode: 'march', x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, tip: 0, tx: 1, tz: 0, spin: 0, t: 0, byPlayer: false }));
 
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const all = new THREE.Group(); scene.add(all);
   const inst = (geo, m, n) => { const im = new THREE.InstancedMesh(geo, m, n); im.frustumCulled = false; im.castShadow = !m.transparent; all.add(im); return im; };
   const kinds = {};
-  for (const k of ['leader', 'pole', 'flute', 'drum']) { const list = men.filter(m => m.kind === k); kinds[k] = { list, mesh: inst(person(k), mat, list.length) }; }
+  for (const k of flock ? ['sheep'] : ['leader', 'pole', 'flute', 'drum']) { const list = men.filter(m => m.kind === k); kinds[k] = { list, mesh: inst(flock ? sheep() : person(k), mat, list.length) }; }
   const legs = inst(merge([[bx(.18, .8, .2), '#1b1d2b', 0, -.36, 0], [bx(.19, .1, .32), '#0c0c0c', 0, -.75, .05]]), mat, men.length * 2);
   const shade = inst(new THREE.CircleGeometry(.5, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .28, depthWrite: false }), men.length);
   shade.renderOrder = 3;
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(2.45, 1.2), new THREE.MeshLambertMaterial({ map: textTex('WALLED CITY FLUTE BAND', 512, 224, '#5a2587', '#ffb347', '900 60px Bungee, Impact, sans-serif'), side: THREE.DoubleSide }));
-  all.add(banner);
+  all.add(banner); if (flock) { banner.visible = legs.visible = false; }
 
   // where a marcher belongs at time t: up one side, wheel round, back down the other
   function slot(m, t, o) {
@@ -87,7 +97,8 @@ export function buildBand(scene, track) {
   let drop = 0;
 
   const band = {
-    men, pos: new THREE.Vector3(C.x, C.y, C.z), playing: true,
+    men, sheep: flock, pos: new THREE.Vector3(C.x, C.y, C.z), playing: !flock,
+    remove() { all.removeFromParent(); all.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); }); },
     show(on) { all.visible = on; },
     reset() { for (const m of men) { m.mode = 'march'; m.tip = 0; m.t = 0; } drop = 0; },
     // cars: [{x, z, y, vx, vz, ends: [ax, az, bx, bz], hw, isPlayer}]; onHit(car index, marcher) for each one a car knocks over,

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Walled City Grand Prix</title>
-<meta name="claude:search" content="A cartoon 3D kart-style racing game round a toy-town version of Derry, with a retro 16-bit console style title screen. Pick one of six cars, from a two-tone Mercedes to a tractor and an ice cream van, and race five local drivers for three laps, in a four-race Grand Prix or against your own ghost, over the Peace Bridge, either deck of Craigavon Bridge, through the city walls and round the Diamond. Grab one power-up a lap: a shamrock boost, a spilt pint or a Roaring Meg cannonball. Fire spuds from the spud gun and bowl over the marching band. Steer, accelerate and brake with on-screen buttons or the keyboard.">
+<meta name="claude:search" content="A cartoon 3D kart-style racing game set in and around a toy-town Derry, with a retro 16-bit console style title screen. Pick one of six cars, from a two-tone Mercedes to a tractor and an ice cream van, and race five local drivers on four tracks: the Walled City, the Causeway Coast, Foyle Docks and the mountain roads of Inishowen. Drift for boosts, do tricks off ramps, slipstream, collect wee buns, and use a shamrock boost, a spilt pint or a Roaring Meg cannonball. Four-race Grand Prix, single races, time trials against your own ghost, and online play. Steer, accelerate and drift with on-screen buttons or the keyboard.">
 <meta name="theme-color" content="#13293d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@600;800;900&family=Press+Start+2P&display=swap" rel="stylesheet">
@@ -39,9 +39,10 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .blink{animation:blink 1s steps(1) infinite}
 </style>
 <style>
-#loading{align-items:center;justify-content:center;text-align:center;background:var(--rn);gap:22px}
+#loadwhat{margin:0;color:var(--rs);min-height:1.6em}
+#loading{z-index:5;align-items:center;justify-content:center;text-align:center;background:var(--rn);gap:22px}
 </style>
-<div id="loading" class="overlay retro"><h1><span>Walled City</span><span>Grand Prix</span></h1><p class="blink">Loading</p></div>
+<div id="loading" class="overlay retro"><h1><span>Walled City</span><span>Grand Prix</span></h1><p id="loadwhat"></p><p class="blink">Loading</p></div>
 
 <style>
 #menu{background:linear-gradient(180deg,rgba(10,26,63,.85),rgba(10,26,63,.2) 35%,rgba(10,26,63,.2) 60%,rgba(10,26,63,.9));align-items:center;justify-content:space-evenly;gap:14px;overflow-y:auto;touch-action:pan-y;color:var(--rw)}
@@ -78,7 +79,9 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .pick{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
 .pick .rbtn{padding:8px 5px;font-size:9px;line-height:1.5;box-shadow:3px 3px 0 #000;background:#142a63!important;border-color:#4a64ad!important}
 .pick .rbtn[aria-pressed=true]{background:var(--rg)!important;color:var(--rn);border-color:var(--rw)!important}
-#s-mood{grid-auto-flow:row;grid-template-columns:1fr 1fr}
+#s-mood{grid-template-columns:repeat(5,1fr);grid-auto-flow:row}#s-mood .rbtn{font-size:7px;padding:6px 2px}
+#s-track{grid-auto-flow:row;grid-template-columns:repeat(4,1fr)}#s-track .rbtn{font-size:7px;padding:6px 3px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:5px}#s-track svg{height:40px;max-width:100%}
+#s-where{margin:8px 0 0;font-size:8px;line-height:1.7;text-transform:none;color:var(--rs)}
 #s-what{margin:10px 0 0;font-size:9px;line-height:1.7;text-transform:none;min-height:3.4em}
 #s-ghost{font-size:9px;color:var(--rg);margin:0;text-transform:none}#s-ghost:empty{display:none}
 #sname{font:14px var(--px);text-transform:uppercase;width:100%;padding:10px;background:#000;color:var(--rg);border:3px solid var(--rw);border-radius:0;-webkit-user-select:text;user-select:text}
@@ -90,6 +93,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   <h1><span>Solo</span></h1>
   <div class="lp">
     <div><span class="q">Race</span><div class="pick" id="s-kind"></div><p id="s-what"></p></div>
+    <div id="s-trackbox"><span class="q">Where</span><div class="pick" id="s-track"></div><p id="s-where"></p></div>
     <div id="s-levelbox"><span class="q">How hard</span><div class="pick" id="s-level"></div></div>
     <div id="s-moodbox"><span class="q">When</span><div class="pick" id="s-mood"></div></div>
     <div id="s-namebox"><label class="q" for="sname">Your name, to go on the fastest laps board</label><input id="sname" maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="done"></div>
@@ -104,9 +108,10 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #lobby label{font-size:9px;color:var(--rs)}
 #lname{font:16px var(--px);text-transform:uppercase;width:100%;padding:10px;background:#000;color:var(--rg);border:3px solid var(--rw);border-radius:0;-webkit-user-select:text;user-select:text}
 #lname:focus{outline:3px solid var(--rg)}
-#lcar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px}
+#lcar,#ltrack{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px}
+#ltrack b{display:block;font-weight:400;color:var(--rg)}#ltrack{font-size:9px}#ltrackpic{color:var(--rg);width:44px;display:grid;place-items:center}#ltrackpic svg{height:36px;max-width:44px}#ltrack .arrow:disabled{opacity:.3}
 #lcar b{font-weight:400;color:var(--rg)}
-#lcar .arrow{width:36px;height:40px}#lcar .arrow svg{width:16px;height:22px}
+#lcar .arrow,#ltrack .arrow{width:36px;height:40px}#lcar .arrow svg,#ltrack .arrow svg{width:16px;height:22px}
 #lplayers{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:10px}
 #lplayers li{display:flex;justify-content:space-between;gap:8px;padding:8px 6px;border-bottom:2px dashed #28356a}
 #lplayers li.me b{color:var(--rg)}
@@ -124,6 +129,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
     <label for="lname">Your name</label>
     <input id="lname" maxlength="12" autocomplete="off" spellcheck="false" enterkeyhint="done">
     <div id="lcar"><button class="arrow" id="lprev" aria-label="Previous car"><svg viewBox="0 0 7 9" fill="currentColor" shape-rendering="crispEdges"><path d="M5 0h2v9H5V8H4V7H3V6H2V5H1V4h1V3h1V2h1V1h1z"/></svg></button><span>Car <b id="lcarname"></b></span><button class="arrow" id="lnext" aria-label="Next car"><svg viewBox="0 0 7 9" fill="currentColor" shape-rendering="crispEdges"><path d="M2 0H0v9h2V8h1V7h1V6h1V5h1V4H5V3H4V2H3V1H2z"/></svg></button></div>
+    <div id="ltrack"><button class="arrow" id="ltprev" aria-label="Previous track"><svg viewBox="0 0 7 9" fill="currentColor" shape-rendering="crispEdges"><path d="M5 0h2v9H5V8H4V7H3V6H2V5H1V4h1V3h1V2h1V1h1z"/></svg></button><span id="ltrackpic"></span><span>Next race <b id="ltrackname"></b></span><button class="arrow" id="ltnext" aria-label="Next track"><svg viewBox="0 0 7 9" fill="currentColor" shape-rendering="crispEdges"><path d="M2 0H0v9h2V8h1V7h1V6h1V5h1V4H5V3H4V2H3V1H2z"/></svg></button></div>
     <ul id="lplayers"></ul>
     <button class="rbtn" id="lbots" aria-pressed="true">Computer drivers on</button>
     <p id="lstatus"></p>
@@ -151,7 +157,9 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 #h-boost.on{opacity:1}
 #place{position:absolute;top:calc(86px + var(--sat));left:50%;transform:translate(-50%,-30px);font-family:Bungee,Impact,sans-serif;font-size:18px;background:var(--cream);color:var(--navy);padding:6px 14px;border-radius:10px;border-bottom:4px solid var(--red);opacity:0;white-space:nowrap;max-width:calc(100% - 300px)}
 @media (max-width:600px){#place{top:calc(186px + var(--sat));max-width:none}}
-@media (orientation:landscape) and (max-height:600px){#place{top:auto;bottom:calc(64px + var(--sab));max-width:none}}
+@media (orientation:landscape) and (max-height:600px){#hud .tl{display:grid;grid-template-columns:auto auto auto;align-items:start}#place{top:auto;bottom:calc(78px + var(--sab));max-width:none}}
+#h-bunbox{width:max-content}#h-bunbox.full b{color:var(--gold)}
+.edge{position:fixed;top:12%;bottom:12%;width:34px;opacity:0;transition:opacity .22s}.edge.on{opacity:1;transition-duration:.05s}#edgel{left:0;background:linear-gradient(90deg,rgba(255,186,66,.75),rgba(255,186,66,0))}#edger{right:0;background:linear-gradient(270deg,rgba(255,186,66,.75),rgba(255,186,66,0))}
 #h-gap{display:block;font-size:15px}#h-gap:empty{display:none}#h-gap.up{color:#7fe08a}#h-gap.down{color:#ff9d8a}
 #hud.trial .tr>div:first-child{display:none}
 #item.rolling svg{animation:wob .16s linear infinite}
@@ -176,12 +184,14 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   <div class="tl">
     <div class="chip"><small>Lap</small><b id="h-lap">1/3</b></div>
     <div class="chip"><small>Time</small><b id="h-time">0:00.00</b><span id="h-gap"></span></div>
+    <div class="chip" id="h-bunbox"><small>Buns</small><b id="h-buns">0</b></div>
     <button id="pausebtn" aria-label="Pause">II</button>
   </div>
   <div class="tr">
     <div><span id="h-pos">3rd</span><span id="h-of">/3</span></div>
     <canvas id="map" aria-label="Track map"></canvas>
   </div>
+  <i class="edge" id="edgel"></i><i class="edge" id="edger"></i>
   <div id="rainfx"></div>
   <div id="itemmsg"></div>
   <div id="place"></div>
@@ -213,7 +223,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   <div id="zr" aria-label="Steer right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="m9 4 9 8-9 8z"/></svg></div>
   <div id="zu" aria-label="Use your power-up"><span id="item"></span></div>
   <div id="zf" aria-label="Fire a spud">Spud<span id="h-spuds"></span></div>
-  <div id="zb" aria-label="Brake">Brake</div>
+  <div id="zb" aria-label="Brake, or drift while turning">Drift</div>
   <div id="zg" aria-label="Accelerate">Go</div>
 </div>
 
@@ -263,17 +273,18 @@ button.cta:active{transform:translateY(4px);box-shadow:0 2px 0 var(--red)}
 <div id="helpsheet" class="sheet retro" hidden>
   <div class="panel">
     <h2>How to play</h2>
-    <p>Hold Go to drive. Brake while turning to slide, then let go for a boost</p>
-    <p>Press Go as the 1 shows for a flying start. Tuck in behind a car to slipstream past it</p>
+    <p>Hold Go to drive. Hold Drift while turning to slide round the corner: sparks go blue, orange, then pink. Let go for a boost. On a straight, Drift is the brake</p>
+    <p>Tap Drift in mid-air for a trick and a boost when you land. Press Go as the 1 shows for a flying start. Wee buns add top speed: carry up to ten</p>
     <ul id="spud-help"></ul>
     <ul id="items-help"></ul>
-    <p>Pick up one power-up a lap and use it when you like. Mind the marching band</p>
+    <p>Pick up one power-up a lap and use it when you like. Mind the marching band, and the sheep</p>
     <p id="credit">Flute, fiddle and guitar recordings: tonejs-instruments by N. Brosowsky, CC BY 3.0, trimmed</p>
     <div class="row"><button class="rbtn rcta" id="helpclose">OK</button></div>
   </div>
 </div>
 <style>
 #records .panel{background:var(--rn);color:var(--rw);border:4px solid var(--rw);border-radius:0;box-shadow:8px 8px 0 #000}
+.recpick{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--rg)}.panel .recpick .rbtn{padding:8px 14px}
 #records h2{font-family:var(--px);font-size:18px;color:var(--rg);text-shadow:3px 3px 0 var(--rr)}
 #rec-list{list-style:none;margin:0;padding:0;font-size:10px}#rec-list li{display:grid;grid-template-columns:28px 1fr auto;gap:8px;padding:8px 2px;border-bottom:2px dashed #28356a}
 #rec-list b{font-weight:400;color:var(--rg)}#rec-list em{font-style:normal;color:var(--rs)}#rec-note{margin:0;font-size:9px;text-align:center;color:var(--rs);text-transform:none}
@@ -282,6 +293,7 @@ button.cta:active{transform:translateY(4px);box-shadow:0 2px 0 var(--red)}
 <div id="records" class="sheet retro" hidden>
   <div class="panel">
     <h2>Fastest laps</h2>
+    <div class="recpick"><button class="rbtn" id="rec-prev" aria-label="Previous track">&lt;</button><span id="rec-track"></span><button class="rbtn" id="rec-next" aria-label="Next track">&gt;</button></div>
     <ol id="rec-list"></ol>
     <p id="rec-note"></p>
     <div class="row"><button class="rbtn rcta" id="rec-close">OK</button></div>

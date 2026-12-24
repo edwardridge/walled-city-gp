@@ -1,6 +1,6 @@
 // The six cars: what they look like and how they drive.
 import * as THREE from '../lib/three.module.min.js';
-import { mat, glowTex } from './world.js';
+import { mat, glowTex } from './kit.js';
 
 // top: top speed (m/s), accel: pull, steer: turning, grip: how quickly the car stops sliding, mu: tyre grip (m/s²),
 // mass: who wins a shove, boost: how long boosts last, driver: who drives it when the computer does
@@ -8,37 +8,37 @@ export const CARS = {
   daihatsu: {
     name: 'Daihatsu', driver: 'Wee Una', colour: '#f2c230',
     blurb: 'Quick off the line and great in the corners.',
-    top: 27.5, accel: 15, steer: 1.4, grip: 1.3, mu: 36, mass: .7, boost: 1,
+    top: 33, accel: 20.2, steer: 1.4, grip: 1.3, mu: 51.1, mass: .7, boost: 1,
     stats: { Speed: 2, Accel: 5, Grip: 5, Weight: 1 },
   },
   mercedes: {
     name: 'Mercedes', driver: 'Big Frank', colour: '#efe3c2',
     blurb: 'Fastest on the straights, slow in the corners.',
-    top: 33.5, accel: 8.5, steer: .82, grip: .85, mu: 27, mass: 1.75, boost: 1,
+    top: 40.2, accel: 11.5, steer: .82, grip: .85, mu: 38.3, mass: 1.75, boost: 1,
     stats: { Speed: 5, Accel: 2, Grip: 2, Weight: 5 },
   },
   nissan: {
     name: 'Nissan', driver: 'Shauna', colour: '#c8202f',
     blurb: 'All-rounder with the longest boosts.',
-    top: 30.5, accel: 11.5, steer: 1.08, grip: 1.05, mu: 32, mass: 1, boost: 1.45,
+    top: 36.6, accel: 15.5, steer: 1.08, grip: 1.05, mu: 45.4, mass: 1, boost: 1.45,
     stats: { Speed: 3, Accel: 4, Grip: 3, Weight: 3 },
   },
   taxi: {
     name: 'Black Taxi', driver: 'Dessie', colour: '#3a4152',
     blurb: 'Knows every street in the town. Fast, and hard to shove.',
-    top: 32, accel: 9.8, steer: .94, grip: .95, mu: 29.5, mass: 1.5, boost: 1.1,
+    top: 38.4, accel: 13.2, steer: .94, grip: .95, mu: 41.9, mass: 1.5, boost: 1.1,
     stats: { Speed: 4, Accel: 3, Grip: 2, Weight: 4 },
   },
   poke: {
     name: 'Poke Van', driver: 'Concepta', colour: '#ff9fc0',
     blurb: 'Ice cream in a hurry. Nippy for a van, with a long boost.',
-    top: 29, accel: 13, steer: 1.2, grip: 1.1, mu: 33, mass: 1.35, boost: 1.3,
+    top: 34.8, accel: 17.6, steer: 1.2, grip: 1.1, mu: 46.9, mass: 1.35, boost: 1.3,
     stats: { Speed: 3, Accel: 4, Grip: 4, Weight: 3 },
   },
   tractor: {
     name: 'Tractor', driver: 'Farmer Hugh', colour: '#2f9e4b',
     blurb: 'Down from Donegal. Pulls like a train and nothing budges it.',
-    top: 28.8, accel: 16, steer: 1.28, grip: 1.2, mu: 34.5, mass: 2.3, boost: .9,
+    top: 34.6, accel: 21.6, steer: 1.28, grip: 1.2, mu: 49, mass: 2.3, boost: .9,
     stats: { Speed: 2, Accel: 5, Grip: 4, Weight: 5 },
   },
 };
@@ -47,7 +47,15 @@ export const CAR_KEYS = Object.keys(CARS);
 const SIZE = { mercedes: [4.85, 1.9], daihatsu: [3.3, 1.56], nissan: [3.7, 1.68], taxi: [4.5, 1.8], poke: [4.3, 1.85], tractor: [3.7, 1.95] };
 
 // Welds everything inside a group into one painted mesh (and one glowing one, for the lamps), so a car costs a handful of draws, not dozens
-const PAINT = new THREE.MeshLambertMaterial({ vertexColors: true }), LAMP = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#7a6a48' });
+// the paint picks up a sheen of sky at a glancing angle, and a highlight from the sun
+const shine = (m) => { m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+  vec3 eye = normalize(vViewPosition), nn = normalize(vNormal), up = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz), rf = reflect(-eye, nn);
+  float fr = .05 + .75 * pow(1. - max(0., dot(eye, nn)), 3.); outgoingLight += mix(vec3(.12, .13, .14), vec3(.62, .74, .86), smoothstep(-.1, .55, dot(rf, up))) * fr * .75;
+  #if NUM_DIR_LIGHTS > 0
+    outgoingLight += directionalLights[0].color * .22 * pow(max(0., dot(rf, directionalLights[0].direction)), 60.);
+  #endif
+  #include <opaque_fragment>`); }; return m; };
+const PAINT = shine(new THREE.MeshLambertMaterial({ vertexColors: true })), LAMP = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#7a6a48' });
 function weld(group) {
   group.updateMatrixWorld(true);
   const back = group.matrixWorld.clone().invert(), sets = [[], []];

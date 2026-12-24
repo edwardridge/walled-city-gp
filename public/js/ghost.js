@@ -2,15 +2,15 @@
 import * as THREE from '../lib/three.module.min.js';
 import { buildCar, CARS } from './cars.js';
 
-const KEY = 'wcgp-ghost', STEP = .1;
+const STEP = .1, keyFor = (track) => 'wcgp-ghost' + (track === 'derry' ? '' : '-' + track);      // one ghost for each track
 const round = (v) => Math.round(v * 100) / 100;
 
-export function loadGhost(store) {
-  try { const g = JSON.parse(store(KEY) || 'null'); return g && CARS[g.car] && g.ms > 0 && g.path?.length > 50 ? g : null; } catch (e) { return null; }
+export function loadGhost(store, track) {
+  try { const g = JSON.parse(store(keyFor(track)) || 'null'); return g && CARS[g.car] && g.ms > 0 && g.path?.length > 50 ? g : null; } catch (e) { return null; }
 }
 
-export function makeGhost(scene, store) {
-  let best = loadGhost(store), path = [], model = null, at = 0;
+export function makeGhost(scene, store, track) {
+  let best = loadGhost(store, track), path = [], model = null, at = 0;
   const turn = (a, b, k) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * k; };
   function drop() { if (model) { scene.remove(model.group); model = null; } }
   function dress() {
@@ -38,7 +38,7 @@ export function makeGhost(scene, store) {
     // a finished lap: keep it if it's the best yet
     lapDone(ms, car) {
       const better = !best || ms < best.ms;
-      if (better && path.length > 50) { best = { car, ms, path }; store(KEY, JSON.stringify(best)); dress(); }
+      if (better && path.length > 50) { best = { car, ms, path }; store(keyFor(track), JSON.stringify(best)); dress(); }
       return better;
     },
   };

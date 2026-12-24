@@ -76,4 +76,22 @@ test('the fastest-laps board keeps one best lap a name, and turns away nonsense'
   for (const bad of [{ name: 'X', car: 'poke', ms: 5 }, { name: 'X', car: 'tank', ms: 45000 }, { name: '<>', car: 'poke', ms: 45000 }, { car: 'poke', ms: 45000 }, null]) assert.equal((await post(bad)).status, 400);
   const { records } = await (await fetch(BASE + '/api/records')).json();
   assert.deepEqual(records.map(r => [r.name, r.car, r.ms]), [['Una', 'taxi', 43000], ['Hugh', 'tractor', 44000]]);
+  // each track has a board of its own; one nobody has heard of counts as Derry
+  assert.equal((await (await post({ name: 'Una', car: 'taxi', ms: 31000, track: 'docks' })).json()).records.length, 1);
+  assert.equal((await (await fetch(BASE + '/api/records?track=docks')).json()).records[0].ms, 31000);
+  assert.equal((await (await fetch(BASE + '/api/records?track=mars')).json()).records.length, 2);
+});
+
+test('anyone in the lobby can pick the next track, and otherwise they take turns', async () => {
+  const a = client('A', 'taxi'); await a.open(); await a.next(m => m.t === 'welcome');
+  a.send({ t: 'track', id: 'mars' }); a.send({ t: 'track', id: 'inishowen' });
+  await a.next(m => m.t === 'players' && m.track === 'inishowen');
+  a.send({ t: 'start' });
+  const s = await a.next(m => m.t === 'start');
+  assert.equal(s.track, 'inishowen');
+  assert.ok(['day', 'sunset', 'halloween', 'christmas'].includes(s.mood));
+  a.inbox.length = 0; a.send({ t: 'leaveRace' });
+  const next = await a.next(m => m.t === 'players' && m.phase === 'lobby');
+  assert.ok(['derry', 'causeway', 'docks', 'inishowen'].includes(next.track));
+  a.close();
 });

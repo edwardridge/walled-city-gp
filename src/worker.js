@@ -14,9 +14,10 @@ const SEAT_HELD_MS = 15000;          // how long a racer whose signal dropped ha
 const HOST_QUIET_MS = 2500;          // no word on the computer drivers for this long: someone else takes over
 const POINTS = [10, 8, 6, 5, 4, 3];
 const MOODS = ['day', 'sunset', 'halloween', 'christmas'];
+const TRACKS = ['derry', 'causeway', 'docks', 'inishowen'];       // each starts out in the mood of the same place in the list
 const DRIVERS = { mercedes: 'Big Frank', daihatsu: 'Wee Una', nissan: 'Shauna', taxi: 'Dessie', poke: 'Concepta', tractor: 'Farmer Hugh' };
 // the fastest-laps board: how many it keeps, and what counts as a believable lap
-const BOARD = 20, LAP_MIN_MS = 30000, LAP_MAX_MS = 300000;
+const BOARD = 20, LAP_MIN_MS = 15000, LAP_MAX_MS = 300000;
 
 // power-ups and how likely each is: [when leading, in the middle, at the back]
 const ITEMS = { shamrock: [3, 3, 4], pint: [4, 2, 1], meg: [1, 3, 3] };
@@ -51,7 +52,8 @@ export class RaceRoom extends DurableObject {
     this.bots = new Map();        // the same for this race's computer drivers
     this.wantBots = true;
     this.hostId = 0; this.hostSeen = 0;
-    this.races = 0;               // picks the time of year for the next race
+    this.races = 0;               // picks the track and the time of year for the next race
+    this.track = null;            // a track somebody has chosen for the next race instead
     this.nextId = 1;
     this.phase = 'lobby';         // lobby | countdown | race
     this.startAt = 0;
@@ -60,20 +62,22 @@ export class RaceRoom extends DurableObject {
     this.endTimer = null;
   }
 
+  // every track has its own board. Derry's keeps the name it had when it was the only one
   async records(request) {
-    const list = (await this.ctx.storage.get('records')) || [];
+    const board = (t) => t === 'derry' ? 'records' : 'records-' + t, asked = new URL(request.url).searchParams.get('track');
+    const list = (await this.ctx.storage.get(board(TRACKS.includes(asked) ? asked : 'derry'))) || [];
     if (request.method === 'GET') return Response.json({ records: list });
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
     const text = await request.text(); if (text.length > 500) return new Response('Too big', { status: 413 });
     let m; try { m = JSON.parse(text); } catch { return new Response('Bad request', { status: 400 }); }
-    const ms = Math.round(+m?.ms), name = tidy(m?.name);
+    const ms = Math.round(+m?.ms), name = tidy(m?.name), key = board(TRACKS.includes(m?.track) ? m.track : 'derry');
     if (!name || !CARS.includes(m.car) || !(ms >= LAP_MIN_MS && ms <= LAP_MAX_MS)) return new Response('Bad request', { status: 400 });
     // one line per name: their best. (Nothing is awaited between reading and writing the list here, so two laps can't overwrite each other)
-    const now = (await this.ctx.storage.get('records')) || [], same = (r) => r.name.toLowerCase() === name.toLowerCase(), old = now.find(same);
+    const now = (await this.ctx.storage.get(key)) || [], same = (r) => r.name.toLowerCase() === name.toLowerCase(), old = now.find(same);
     if (!old || ms < old.ms) {
       const next = now.filter(r => !same(r)); next.push({ name, car: m.car, ms, at: Date.now() });
       next.sort((a, b) => a.ms - b.ms); next.length = Math.min(next.length, BOARD);
-      this.ctx.storage.put('records', next);
+      this.ctx.storage.put(key, next);
       return Response.json({ place: next.findIndex(same) + 1, records: next });
     }
     return Response.json({ place: 0, records: now });
@@ -126,9 +130,11 @@ export class RaceRoom extends DurableObject {
   send(p, m) { try { p.ws.send(JSON.stringify(m)); } catch { } }
   broadcast(m, except) { const s = JSON.stringify(m); for (const p of this.players.values()) if (p !== except && p.joined) { try { p.ws.send(s); } catch { } } }
   roster() { return [...this.players.values()].filter(p => p.joined).map(p => ({ id: p.id, name: p.name, car: p.car, racing: p.racing, finished: p.finished, points: p.points })); }
-  sendRoster() { this.broadcast({ t: 'players', players: this.roster(), phase: this.phase, bots: this.wantBots, mood: this.nextMood() }); }
+  sendRoster() { this.broadcast({ t: 'players', players: this.roster(), phase: this.phase, bots: this.wantBots, track: this.nextTrack(), mood: this.nextMood() }); }
 
-  nextMood() { return MOODS[this.races % MOODS.length]; }
+  nextTrack() { return this.track || TRACKS[this.races % TRACKS.length]; }
+  // a track's own mood the first time round, then a different one each time
+  nextMood() { return MOODS[(TRACKS.indexOf(this.nextTrack()) + Math.floor(this.races / TRACKS.length)) % MOODS.length]; }
 
   onMessage(p, m) {
     switch (m.t) {
@@ -145,6 +151,7 @@ export class RaceRoom extends DurableObject {
         break;
       case 'start': this.start(); break;
       case 'bots': if (this.phase === 'lobby') { this.wantBots = !!m.on; this.sendRoster(); } break;
+      case 'track': if (this.phase === 'lobby' && p.joined && TRACKS.includes(m.id)) { this.track = m.id; this.sendRoster(); } break;
       case 's':   // a car's position: pass it straight on to everyone else
         if (!p.racing) return;
         p.progress = +m.p || 0; p.lap = m.lap | 0;
@@ -190,8 +197,8 @@ export class RaceRoom extends DurableObject {
     for (const p of joined) Object.assign(p, fresh, { racing: false, slot: -1 });
     people.forEach((p, i) => { p.racing = true; p.slot = nBots + i; });
     this.hostId = people[0].id; this.hostSeen = this.startAt;
-    this.broadcast({ t: 'start', startAt: this.startAt, mood: this.nextMood(), host: this.hostId, grid: this.gridInfo() });
-    this.races++;
+    this.broadcast({ t: 'start', startAt: this.startAt, track: this.nextTrack(), mood: this.nextMood(), host: this.hostId, grid: this.gridInfo() });
+    this.races++; this.track = null;
     this.sendRoster();
     const race = this.races;
     setTimeout(() => { if (this.phase === 'countdown' && this.races === race) this.phase = 'race'; }, COUNTDOWN_MS);
