@@ -1,6 +1,6 @@
 # Walled City Grand Prix
 
-A cartoon kart race round Derry: over the Peace Bridge, either deck of Craigavon Bridge, through the Walls and round the Diamond. Race two computer drivers on your own, or up to four people online.
+A cartoon kart race round Derry: over the Peace Bridge, either deck of Craigavon Bridge, through the Walls and round the Diamond. Six cars, from a two-tone Mercedes to a tractor and an ice cream van. On your own: a four-race Grand Prix (summer's day, sunset, Halloween night, Christmas Eve), a single race, or a time trial against your own ghost. Online: up to six people, with computer drivers in the empty places.
 
 ## Run it locally
 
@@ -47,4 +47,4 @@ The flute, fiddle and guitar notes in `public/audio` are from [tonejs-instrument
 
 ## Cost
 
-A few friends racing fits easily in Cloudflare's free plan. A four-player race uses roughly 300 of the 100,000 Durable Object requests allowed per day.
+A few friends racing fits easily in Cloudflare's free plan. A four-player race uses roughly 400 of the 100,000 Durable Object requests allowed per day.

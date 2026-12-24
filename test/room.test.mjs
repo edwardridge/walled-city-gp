@@ -1,63 +1,8 @@
-// End-to-end tests for the race room. Starts the real Worker locally with `wrangler dev`,
-// then plays the lobby → start → race → results flow with two WebSocket clients.
+// End-to-end tests for the race room: lobby → start → race → results, with two WebSocket clients.
 // Run with: npm test
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
-
-const PORT = 8790 + Math.floor(Math.random() * 100);
-const BASE = `http://127.0.0.1:${PORT}`;
-let dev;
-
-before(async () => {
-  dev = spawn(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'dev', '--port', String(PORT), '--ip', '127.0.0.1'], {
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('wrangler dev did not start within 60 s')), 60000);
-    const watch = (d) => { if (String(d).includes('Ready on')) { clearTimeout(timer); resolve(); } };
-    dev.stdout.on('data', watch); dev.stderr.on('data', watch);
-    dev.on('exit', (code) => reject(new Error('wrangler dev exited with ' + code)));
-  });
-});
-// stop wrangler and the workerd processes it started
-function killTree(pid) {
-  let kids = [];
-  try { kids = execFileSync('pgrep', ['-P', String(pid)]).toString().trim().split(/\s+/).filter(Boolean).map(Number); } catch { }
-  for (const k of kids) killTree(k);
-  try { process.kill(pid, 'SIGTERM'); } catch { }
-}
-after(() => { if (dev) { killTree(dev.pid); dev.stdout.destroy(); dev.stderr.destroy(); } });
-
-// a small client that keeps every message it receives and can wait for one
-function client(name, car) {
-  const ws = new WebSocket(BASE.replace('http', 'ws') + '/ws');
-  const inbox = [], waiters = [];
-  // listen for the connection straight away, so a fast connection isn't missed
-  const opened = new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`${name}: could not connect`)), 8000);
-    ws.addEventListener('open', () => { clearTimeout(t); resolve(); });
-    ws.addEventListener('error', () => { clearTimeout(t); reject(new Error(`${name}: connection failed`)); });
-  });
-  opened.catch(() => { });
-  ws.addEventListener('message', (ev) => {
-    const m = JSON.parse(ev.data); inbox.push(m);
-    for (const w of [...waiters]) if (w.match(m)) { waiters.splice(waiters.indexOf(w), 1); w.resolve(m); }
-  });
-  const c = {
-    ws, inbox,
-    send: (m) => ws.send(JSON.stringify(m)),
-    next: (match, ms = 8000) => new Promise((resolve, reject) => {
-      const found = inbox.find(match); if (found) { inbox.splice(inbox.indexOf(found), 1); return resolve(found); }
-      const w = { match, resolve: (m) => { clearTimeout(t); inbox.splice(inbox.indexOf(m), 1); resolve(m); } };
-      const t = setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); reject(new Error(`${name}: timed out waiting`)); }, ms);
-      waiters.push(w);
-    }),
-    open: async () => { await opened; c.send({ t: 'hello', name, car }); },
-    close: () => ws.close(),
-  };
-  return c;
-}
+import { BASE, client } from './helper.mjs';
 
 test('serves the game and says it is online', async () => {
   const hello = await (await fetch(BASE + '/api/hello')).json();
@@ -87,7 +32,12 @@ test('a race from lobby to results', async () => {
   const sa = await a.next(m => m.t === 'start'), sb = await b.next(m => m.t === 'start');
   assert.equal(sa.startAt, sb.startAt);
   assert.ok(sa.startAt > Date.now());
-  assert.equal(sa.grid.length, 2);
+  // computer drivers take the empty places, one of the two phones looks after them, and everyone races in the same season
+  assert.equal(sa.grid.length, 6);
+  assert.equal(sa.grid.filter(g => !g.bot).length, 2);
+  assert.equal(new Set(sa.grid.map(g => g.slot)).size, 6);
+  assert.ok([wa.id, wb.id].includes(sa.host));
+  assert.equal(sa.mood, sb.mood);
 
   // a position from one car reaches the other, tagged with who sent it
   b.send({ t: 's', rt: 1, x: 1, y: 2, z: 3, h: 0, vx: 0, vz: 0, lap: 1, idx: 5, bk: -1, p: 553 });
@@ -115,8 +65,12 @@ test('a race from lobby to results', async () => {
   await new Promise(r => setTimeout(r, 50));
   a.send({ t: 'finish' });
   const res = await a.next(m => m.t === 'results' && m.final);
-  assert.deepEqual(res.results.map(r => r.name), ['Bronagh', 'Edward']);
-  assert.ok(res.results.every(r => typeof r.ms === 'number'));
+  assert.deepEqual(res.results.filter(r => !r.bot).map(r => r.name), ['Bronagh', 'Edward']);
+  assert.ok(res.results.filter(r => !r.bot).every(r => typeof r.ms === 'number'));
+  assert.equal(res.results.length, 6);
+  // points go on the lobby list
+  const after = await a.next(m => m.t === 'players' && m.phase === 'lobby' && m.players.some(p => p.points === 10));
+  assert.equal(after.players.find(p => p.name === 'Edward').points, 8);
   a.close(); b.close();
 });
 
