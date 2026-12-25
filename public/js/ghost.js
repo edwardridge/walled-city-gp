@@ -2,7 +2,7 @@
 import * as THREE from '../lib/three.module.min.js';
 import { buildCar, CARS } from './cars.js';
 
-const STEP = .1, keyFor = (track) => 'wcgp-ghost' + (track === 'derry' ? '' : '-' + track);      // one ghost for each track
+const STEP = .1, keyFor = (track) => 'wcgp-ghost2-' + track;      // one for each track. (2: the tracks grew, so older laps don't compare)
 const round = (v) => Math.round(v * 100) / 100;
 
 export function loadGhost(store, track) {

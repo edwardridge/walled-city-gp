@@ -1,6 +1,7 @@
 // When the race happens: a summer's day, sunset, Halloween night or Christmas. Changes the light, the sky,
 // the weather and who has their lamps lit. Purely visual: every mood drives the same.
 import * as THREE from '../lib/three.module.min.js';
+import { SCALE } from './track.js';
 
 export const MOODS = {
   day: {
@@ -69,7 +70,7 @@ export function buildMoods(scene, world, boom) {
     set(key) {
       mood = MOODS[key] || MOODS.day; api.key = MOODS[key] ? key : 'day';
       sky.top.value.set(mood.top); sky.mid.value.set(mood.mid); sky.bot.value.set(mood.bot);
-      fogScene.fog.color.set(mood.fog[0]); fogScene.fog.near = mood.fog[1]; fogScene.fog.far = mood.fog[2];
+      fogScene.fog.color.set(mood.fog[0]); fogScene.fog.near = mood.fog[1] * SCALE; fogScene.fog.far = mood.fog[2] * SCALE;
       sun.color.set(mood.sun[0]); sun.intensity = mood.sun[1]; sunDir.set(...mood.sun[2]).normalize();
       hemi.color.set(mood.hemi[0]); hemi.groundColor.set(mood.hemi[1]); hemi.intensity = mood.hemi[2];
       world.clouds.color.set(mood.cloud[0]); world.clouds.emissive.set(mood.cloud[1]); world.hills.color.set(mood.hills); world.water.color.set(mood.water); world.water.sky.set(mood.mid).lerp(new THREE.Color(mood.top), .25);
