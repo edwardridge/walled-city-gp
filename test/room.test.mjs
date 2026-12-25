@@ -50,7 +50,7 @@ test('a race from lobby to results', async () => {
   const item = await a.next(m => m.t === 'item');
   assert.ok(['shamrock', 'pint', 'meg'].includes(item.item));
   await b.next(m => m.t === 'box' && m.b === 0);
-  // a second box in the same lap gives nothing
+  // a second box straight afterwards gives nothing
   a.send({ t: 'box', b: 1 });
   await new Promise(r => setTimeout(r, 400));
   assert.equal(a.inbox.filter(m => m.t === 'item').length, 0);

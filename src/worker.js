@@ -7,7 +7,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 const MAX_RACERS = 6;
-const BOX_RESPAWN_MS = 3000;
+const BOX_RESPAWN_MS = 3000, ITEM_GAP_MS = 8000;       // (a little under the game's own ITEM_GAP, to allow for the trip)
 const COUNTDOWN_MS = 4500;
 const END_AFTER_FIRST_FINISH_MS = 60000;
 const SEAT_HELD_MS = 15000;          // how long a racer whose signal dropped has to come back
@@ -48,7 +48,7 @@ export default {
 export class RaceRoom extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.players = new Map();     // id -> { id, ws, name, car, racing, progress, lap, itemLap, finished, finishMs, points, seat, gone }
+    this.players = new Map();     // id -> { id, ws, name, car, racing, progress, lap, itemAt, finished, finishMs, points, seat, gone }
     this.bots = new Map();        // the same for this race's computer drivers
     this.wantBots = true;
     this.hostId = 0; this.hostSeen = 0;
@@ -89,7 +89,7 @@ export class RaceRoom extends DurableObject {
     const [client, server] = Object.values(pair);
     server.accept();
     const id = this.nextId++;
-    let p = { id, ws: server, name: 'Driver', car: 'mercedes', racing: false, progress: 0, lap: 0, itemLap: -1, finished: false, finishMs: 0, joined: false, points: 0, seat: '', gone: null };
+    let p = { id, ws: server, name: 'Driver', car: 'mercedes', racing: false, progress: 0, lap: 0, itemAt: 0, finished: false, finishMs: 0, joined: false, points: 0, seat: '', gone: null };
     this.players.set(id, p);
     server.addEventListener('message', (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
@@ -188,7 +188,7 @@ export class RaceRoom extends DurableObject {
     this.phase = 'countdown';
     this.startAt = Date.now() + COUNTDOWN_MS;
     this.boxes.clear(); this.results = [];
-    const fresh = { finished: false, finishMs: 0, lap: 0, progress: 0, itemLap: -1 }, people = joined.slice(0, MAX_RACERS);
+    const fresh = { finished: false, finishMs: 0, lap: 0, progress: 0, itemAt: 0 }, people = joined.slice(0, MAX_RACERS);
     // computer drivers fill the grid from the front, in cars nobody has picked where possible; the people line up behind them
     this.bots.clear();
     const taken = new Set(people.map(p => p.car)), spare = [...CARS.filter(c => !taken.has(c)).sort(() => Math.random() - .5), ...CARS];
@@ -208,8 +208,8 @@ export class RaceRoom extends DurableObject {
   takeBox(from, p, b) {
     if (!p.racing || p.finished || this.phase === 'lobby') return;
     const now = Date.now();
-    if ((this.boxes.get(b) || 0) > now || p.itemLap === p.lap) return;   // box is gone, or you've had yours this lap
-    p.itemLap = p.lap;
+    if ((this.boxes.get(b) || 0) > now || now - p.itemAt < ITEM_GAP_MS) return;   // box is gone, or you've only just had one
+    p.itemAt = now;
     this.boxes.set(b, now + BOX_RESPAWN_MS);
     const racers = [...this.players.values(), ...this.bots.values()].filter(q => q.racing).sort((a, c) => c.progress - a.progress);
     const frac = racers.length > 1 ? racers.indexOf(p) / (racers.length - 1) : 0;

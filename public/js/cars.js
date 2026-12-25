@@ -8,37 +8,37 @@ export const CARS = {
   daihatsu: {
     name: 'Daihatsu', driver: 'Wee Una', colour: '#f2c230',
     blurb: 'Quick off the line and great in the corners.',
-    top: 26.4, accel: 16.2, steer: 1.4, grip: 1.3, mu: 16.8, mass: .7, boost: 1,
+    top: 29.6, accel: 19.1, steer: 1.4, grip: 1.3, mu: 20.8, mass: .7, boost: 1,
     stats: { Speed: 2, Accel: 5, Grip: 5, Weight: 1 },
   },
   mercedes: {
     name: 'Mercedes', driver: 'Big Frank', colour: '#efe3c2',
     blurb: 'Fastest on the straights, slow in the corners.',
-    top: 32.2, accel: 9.2, steer: .82, grip: .85, mu: 12.6, mass: 1.75, boost: 1,
+    top: 36.1, accel: 10.9, steer: .82, grip: .85, mu: 15.6, mass: 1.75, boost: 1,
     stats: { Speed: 5, Accel: 2, Grip: 2, Weight: 5 },
   },
   nissan: {
     name: 'Nissan', driver: 'Shauna', colour: '#c8202f',
     blurb: 'All-rounder with the longest boosts.',
-    top: 29.3, accel: 12.4, steer: 1.08, grip: 1.05, mu: 14.9, mass: 1, boost: 1.45,
+    top: 32.8, accel: 14.6, steer: 1.08, grip: 1.05, mu: 18.5, mass: 1, boost: 1.45,
     stats: { Speed: 3, Accel: 4, Grip: 3, Weight: 3 },
   },
   taxi: {
     name: 'Black Taxi', driver: 'Dessie', colour: '#3a4152',
     blurb: 'Knows every street in the town. Fast, and hard to shove.',
-    top: 30.7, accel: 10.6, steer: .94, grip: .95, mu: 13.8, mass: 1.5, boost: 1.1,
+    top: 34.4, accel: 12.5, steer: .94, grip: .95, mu: 17.1, mass: 1.5, boost: 1.1,
     stats: { Speed: 4, Accel: 3, Grip: 2, Weight: 4 },
   },
   poke: {
     name: 'Poke Van', driver: 'Concepta', colour: '#ff9fc0',
     blurb: 'Ice cream in a hurry. Nippy for a van, with a long boost.',
-    top: 27.8, accel: 14.1, steer: 1.2, grip: 1.1, mu: 15.4, mass: 1.35, boost: 1.3,
+    top: 31.1, accel: 16.6, steer: 1.2, grip: 1.1, mu: 19.1, mass: 1.35, boost: 1.3,
     stats: { Speed: 3, Accel: 4, Grip: 4, Weight: 3 },
   },
   tractor: {
     name: 'Tractor', driver: 'Farmer Hugh', colour: '#2f9e4b',
     blurb: 'Down from Donegal. Pulls like a train and nothing budges it.',
-    top: 27.7, accel: 17.3, steer: 1.28, grip: 1.2, mu: 16.1, mass: 2.3, boost: .9,
+    top: 31.0, accel: 20.4, steer: 1.28, grip: 1.2, mu: 20.0, mass: 2.3, boost: .9,
     stats: { Speed: 2, Accel: 5, Grip: 4, Weight: 5 },
   },
 };

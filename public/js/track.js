@@ -131,6 +131,15 @@ function layOut(id) {
 
   // power-up boxes and buns: { g: sample, lat }
   const boxes = def.boxes.flatMap(([x, z, lats]) => { const g = x === 'lower' ? lower.start + Math.round((M - 1) / 2) : nearest(x, z); return lats.map(lat => ({ g, lat: lat * thin })); });
+  // and a row of three in the middle of each long stretch without any
+  {
+    const at = [...new Set(boxes.map(q => q.g).filter(g => g < N))].sort((a, b) => a - b);
+    if (M) at.push(lower.a + Math.round(M / 2)); at.sort((a, b) => a - b);
+    at.forEach((g, n) => {
+      const gap = (at[(n + 1) % at.length] - g + N) % N || N, rows = Math.floor(gap / 105);
+      for (let k = 1; k <= rows; k++) { let i = Math.round(g + gap * k / (rows + 1)) % N; while (ramps.some(q => Math.abs(((i - q.i + N * 1.5) % N) - N / 2) < 14) || Math.min(i, N - i) < 12) i = (i + 5) % N; for (const l of [-.55, 0, .55]) boxes.push({ g: i, lat: l * W[i] / 2 }); }
+    });
+  }
   const buns = [], busy = (i) => [...ramps.map(q => q.i), ...boxes.map(q => q.g)].some(q => Math.abs(((i - q + N * 1.5) % N) - N / 2) < 9);
   for (let n = 0, i = 22; i < N - 20; n++, i += 31) {
     if (busy(i) || busy(i + 8)) continue;
