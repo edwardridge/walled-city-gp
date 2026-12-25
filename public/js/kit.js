@@ -84,17 +84,6 @@ export function makeTextures() {
       g.beginPath(); g.ellipse(x * 16 + 8 + (y % 2) * 8, y * 16 + 8, 7, 6.5, 0, 0, 7); g.fill();
     }
   });
-  const facade = canvasTex(128, 128, (g, w, h) => {
-    g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); noise(g, w, h, 300, '#f2f2f2', '#ffffff');
-    for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) {
-      const x = 14 + c * 38, y = 18 + r * 52;
-      g.fillStyle = '#e8e3d8'; g.fillRect(x - 3, y - 3, 26, 36);
-      g.fillStyle = '#2e3b4c'; g.fillRect(x, y, 20, 30);
-      g.fillStyle = '#5b7491'; g.fillRect(x + 2, y + 2, 7, 12);
-      g.fillStyle = '#e8e3d8'; g.fillRect(x + 9, y, 2, 30); g.fillRect(x, y + 14, 20, 2);
-    }
-    g.fillStyle = '#d9d2c4'; g.fillRect(0, h - 8, w, 8);
-  }, false);
   const gothic = canvasTex(128, 128, (g, w, h) => {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); noise(g, w, h, 400, '#eeeeee', '#ffffff');
     for (let c = 0; c < 3; c++) {
@@ -149,12 +138,7 @@ export function makeTextures() {
     for (let r = 0; r < 4; r++) for (let x = -10; x < w; ) { const l = 14 + Math.random() * 20, v = 200 + Math.random() * 55; g.fillStyle = `rgb(${v},${v},${v - 8})`; g.beginPath(); g.roundRect(x, r * 16 + 1, l - 2, 14, 5); g.fill(); x += l; }
   });
   const straw = canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#dcb95a'; g.fillRect(0, 0, w, h); for (let i = 0; i < 400; i++) { g.strokeStyle = Math.random() < .5 ? '#c49c3e' : '#f0d684'; const x = Math.random() * w, y = Math.random() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 8 - Math.random() * 16, y + 3); g.stroke(); } });
-  // which panes are lit after dark, lined up with the facade above
-  const windows = canvasTex(128, 128, (g, w, h) => {
-    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-    for (const [c, r] of [[0, 0], [2, 0], [1, 1], [2, 1]]) { const x = 14 + c * 38, y = 18 + r * 52; g.fillStyle = r ? '#ffffff' : '#d9a066'; g.fillRect(x, y, 20, 30); g.fillStyle = '#000'; g.fillRect(x + 9, y, 2, 30); g.fillRect(x, y + 14, 20, 2); }
-  }, false);
-  return { asphalt, paving, cobbles, lane, sand, planks, concrete, ground, stones, straw, facade, gothic, clock, chevron, checker, hazard, windows };
+  return { asphalt, paving, cobbles, lane, sand, planks, concrete, ground, stones, straw, gothic, clock, chevron, checker, hazard };
 }
 
 // a soft round glow, used for pools of light
@@ -186,4 +170,12 @@ export function bakeStatic(scene) {
     for (const o of list) o.removeFromParent();
     scene.add(new THREE.Mesh(geo, material));
   }
+}
+
+// Splits one big set of copies into blocks by where they stand, so the ones out of view are skipped. Gives back a group in its place
+export function inBlocks(im, size = 150) {
+  const lots = new Map(), m = new THREE.Matrix4(), c = new THREE.Color(), out = new THREE.Group();
+  for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const k = Math.floor(m.elements[12] / size) + ',' + Math.floor(m.elements[14] / size); if (!lots.has(k)) lots.set(k, []); lots.get(k).push(i); }
+  for (const l of lots.values()) { const b = new THREE.InstancedMesh(im.geometry, im.material, l.length); l.forEach((i, k) => { im.getMatrixAt(i, m); b.setMatrixAt(k, m); if (im.instanceColor) { im.getColorAt(i, c); b.setColorAt(k, c); } }); Object.assign(b.userData, im.userData); out.add(b); }
+  im.dispose(); return out;
 }

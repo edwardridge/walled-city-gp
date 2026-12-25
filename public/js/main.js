@@ -12,6 +12,7 @@ import { makePost, makeStreaks, makeParticles } from './fx.js';
 import { buildBand } from './band.js';
 import { buildMoods, MOODS, MOOD_KEYS } from './moods.js';
 import { makeQuality } from './quality.js';
+import { U } from './look.js';
 import { makeGhost, loadGhost } from './ghost.js';
 
 const LAPS = 3, G = 24;
@@ -19,7 +20,7 @@ const SPUDS = 2;            // spud gun shots, topped up every lap
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.CustomToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, .5, 6000);
 const post = makePost(renderer), streaks = makeStreaks(scene);
@@ -725,7 +726,7 @@ function pose(r, dt) {
   for (const f of m.front) f.rotation.y = r.steerAxis * -.45;
   m.flame.visible = r.boost > 0 || r.rocket > 0; if (m.flame.visible) m.flame.scale.set(1, (.8 + Math.random() * .6) * (r.rocket > 0 ? 2 : 1), 1);
   m.shadow.position.y = .04 + (r.air ? -(r.y - groundY(r)) : 0); m.shadow.material.opacity = (r.air ? .3 : .55) * (quality.shadows ? .6 : 1);
-  m.beams.visible = moods.dark && !r.air;
+  m.beams.visible = moods.dark && !r.air; if (m.tail) m.tail.emissiveIntensity = r.in?.brake ? 2.6 : moods.dark ? 1.1 : .35;      // brake lights
   // a car right behind you would fill the screen, so it isn't drawn when the camera is on top of it
   if (!r.isPlayer && (!r.remote || r.isBot || r.snaps.length)) g.visible = camera.position.distanceTo(g.position) > 4.8;
   if (r.tag) { const d = camera.position.distanceTo(g.position); r.tag.visible = d > 11 && d < 48 && !r.finished; }   // no giant name tags right in your face
@@ -1307,7 +1308,12 @@ function frame(now) {
   step(dt); SND.musicTick();
   if (!(window.__DK && window.__DK.noRender)) draw();
 }
-function draw() { post.on = quality.post; post.glow = moods.look.glow; post.tint.set(...moods.look.tint); post.render(scene, camera); }
+const sunAt = new THREE.Vector3();
+function draw() { post.on = quality.post; post.glow = moods.look.glow; post.tint.set(...moods.look.tint);
+  // where the sun is on the screen, for the beams of light (fading out as it leaves the picture)
+  sunAt.copy(U.uSun.value).multiplyScalar(1000).add(camera.position).project(camera); const off = Math.max(Math.abs(sunAt.x), Math.abs(sunAt.y));
+  post.sun.set(sunAt.x / 2 + .5, sunAt.y / 2 + .5, sunAt.z < 1 ? moods.look.rays * clamp(1.6 - off, 0, 1) : 0); post.render(scene, camera);
+}
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false); post.resize(); camera.aspect = w / h; camera.fov = baseFov(); camera.updateProjectionMatrix();
