@@ -43,7 +43,7 @@ const POINTS = [10, 8, 6, 5, 4, 3];
 // to pass and somebody on your tail. ease, push: how hard they try to get there. home: how far those spots drop back over the last lap
 const RIVALS = [
   { pace: .9, spread: .04, corner: 1.02, spots: [12, 2, -8, -18, -28], ease: .26, push: .12, home: 24 },
-  { pace: .97, spread: .03, corner: 1.1, spots: [22, 11, 1, -9, -18], ease: .27, push: .14, home: 20 },
+  { pace: .97, spread: .03, corner: 1.1, spots: [17, 7, -2, -11, -20], ease: .27, push: .14, home: 26 },
   { pace: 1.01, spread: .025, corner: 1.15, spots: [36, 25, 14, 4, -8], ease: .24, push: .18, home: 10 },
 ];
 const ITEM_GAP = 9;      // seconds before a car can pick up another power-up
@@ -166,6 +166,11 @@ const canPick = (r) => !r.item && r.roll <= 0 && !r.finished && r.lap >= 1 && ga
 
 // ---------- driving ----------
 const TIERS = [.8, 1.7, 2.7], TIER_BOOST = [0, .5, .9, 1.4], TIER_COL = ['#d8d8d8', '#58c8ff', '#ffa02e', '#ff5ad0'], MAX_BUNS = 10;
+const SLIDE_AFTER = .22, EASE = .2;      // seconds holding a turn before it slides, and off it before the slide ends
+// how far the road turns over the next stretch, in radians: + to the right
+function bendAhead(r) {
+  const n = Math.round((8 + r.speed * .75) / SPACING), a = r.idx, i = (a + n) % N; return -angDiff(Math.atan2(T[i].x, T[i].z), Math.atan2(T[a].x, T[a].z));
+}
 function drive(r, dt) {
   const spec = r.spec, racing = game.mode === 'race' || game.mode === 'finished', spun = r.spin > 0, ground = track.grip[gi(r)];
   const steer = spun ? 0 : r.in.steer, brake = !spun && r.in.brake;
@@ -179,10 +184,13 @@ function drive(r, dt) {
   const fx = Math.sin(r.heading), fz = Math.cos(r.heading), rx = -fz, rz = fx;
   let vf = r.vx * fx + r.vz * fz, vl = r.vx * rx + r.vz * rz;
 
-  // drifting: press the brake while turning at speed and the car slides round that way until you let go
-  const fresh = brake && !r.wasBrake; r.wasBrake = brake;
-  if (r.isPlayer && !r.drift && brake && Math.abs(steer) > .3 && vf > 11 && !r.air && racing && !game.auto && r.wall <= 0) { r.drift = Math.sign(steer); r.slideTime = 0; r.tier = 0; r.hop = .22; }
-  if (r.drift && (!brake || vf < 7 || spun)) {
+  // drifting: keep holding a turn through a real bend and the car slides round it until you let go. (Pressing the brake while turning
+  // starts one anywhere, for people with a keyboard.) Letting go for a moment only eases it, so you can tap to hold your line
+  r.held = r.isPlayer && steer && Math.sign(steer) === Math.sign(r.held || steer) ? (r.held || 0) + steer * dt : steer * dt; r.eased = steer * r.drift > 0 ? 0 : steer ? 1 : r.eased + dt;
+  const own = r.isPlayer && !r.remote && !game.auto && !r.drift && Math.abs(r.held) > SLIDE_AFTER && bendAhead(r) * steer > .3;
+  const press = brake ? 2 : r.isPlayer ? Math.sign(steer) : 0, fresh = press && press !== r.wasPress; r.wasPress = press;      // in the air, any press is a trick
+  if (r.isPlayer && !r.drift && (own || (brake && Math.abs(steer) > .3)) && vf > (own ? 14 : 11) && !r.air && racing && !game.auto && r.wall <= 0) { r.drift = Math.sign(steer); r.byBrake = brake; r.eased = r.slideTime = 0; r.tier = 0; r.hop = .22; }
+  if (r.drift && ((r.byBrake ? !brake : r.eased > EASE) || vf < 7 || spun)) {
     if (!spun && vf >= 7 && r.tier && racing) { r.boost = Math.max(r.boost, TIER_BOOST[r.tier] * Math.sqrt(spec.boost)); if (r.isPlayer) SND.miniTurbo(); burst(r, r.tier); }
     r.drift = 0; r.slideTime = 0; r.tier = 0;
   }
@@ -210,7 +218,7 @@ function drive(r, dt) {
     vf -= G * slopeAhead(r) * .5 * dt;                 // uphill slows you, downhill speeds you up
     if (!r.in.gas && was >= 0 && vf < 0) vf = 0;        // don't roll backwards down a hill
     // tyres: lateral sliding is scrubbed off, but only as fast as the grip allows
-    const mu = spec.mu * r.hold * ground * (D ? 1.32 : 1) * (r.knock > 0 ? .5 : 1) * (r.pastie > 0 ? 1.3 : 1) * (r.rain > 0 ? .75 : 1) * (spun ? .25 : 1) * (r.wall > 0 ? .5 : 1);
+    const mu = spec.mu * r.hold * ground * (D ? 1.32 : 1) * (r.knock > 0 ? .5 : 1) * (r.pastie > 0 ? 1.3 : 1) * (r.rain > 0 ? .75 : 1) * (spun ? .6 : 1) * (r.wall > 0 ? .5 : 1);
     vl += clamp(-vl * Math.min(1, 18 * dt), -mu * dt, mu * dt);
     if (Math.abs(vl) > .5) vf -= Math.abs(vl) * (D ? .5 : 1.1) * dt;
   }
@@ -226,11 +234,12 @@ function drive(r, dt) {
     const s = r.wallSide, into = (fx * R[g0].x + fz * R[g0].z) * s, back = fx * T[g0].x + fz * T[g0].z < -.2;
     if (into > -.03) { const lead = clamp(angDiff(back ? th0 + Math.PI : th0, r.heading) * 5, -2.2, 2.2); if (Math.abs(wT) < Math.abs(lead) || wT * lead < 0) wT = lead; }
   }
+  if (spun) wT = clamp(angDiff(th0, r.heading) * 7, -7, 7);      // spinning: come round to face up the road
   if (r.air) wT *= .35;
   if (!racing) wT = 0;
   r.w += (wT - r.w) * Math.min(1, dt * (r.air ? 2 : r.isPlayer ? 15 : 22));
   r.heading += (r.w + r.yawKick) * dt;
-  r.yawKick *= Math.exp(-dt * (spun ? 1.1 : 7));
+  r.yawKick *= Math.exp(-dt * 7);
   r.vx = fx * vf + rx * vl; r.vz = fz * vf + rz * vl;
   r.speed = sp; r.vl = vl;
   r.sliding = D ? .8 : clamp((Math.abs(vl) - 1.5) / 6, 0, 1);
@@ -299,7 +308,7 @@ function rescue(r) {
   r.rescues = (r.rescues || 0) + 1;
   const g = gi(r);
   r.x = P[g].x; r.z = P[g].z; r.heading = Math.atan2(T[g].x, T[g].z); r.vx = Math.sin(r.heading) * 4; r.vz = Math.cos(r.heading) * 4;
-  r.w = r.yawKick = r.drift = r.slideTime = r.tier = 0; r.stuck = 0; r.wrong = 0; r.spin = 0;
+  r.twirl = null; r.w = r.yawKick = r.drift = r.slideTime = r.tier = 0; r.stuck = 0; r.wrong = 0; r.spin = 0;
   updateIdx(r, false); r.y = groundY(r); r.air = false;
 }
 function crossLine(r) {
@@ -653,12 +662,14 @@ function updateBand(dt) {
   SND.bandTick(near * near, band.playing);
 }
 function resetBand() { band?.reset(); band?.show(game.kind !== 'trial'); bowled = bowledT = 0; }
+// one whole turn, drawn on top of the driving: underneath, the car is brought round to point up the road, so that's how you always come out
+function twirl(r, secs) { r.twirl = { t: 0, secs, dir: Math.random() < .5 ? -1 : 1 }; }
 function spinOut(r, cause) {
   if (r.rocket > 0 || r.spin > 0 || r.safe > 0) return false;
   if (r.shield > 0) { r.shield = 0; if (r.isPlayer) { SND.shieldPop(); flash('Shield saved you!', 1.2); } return false; }
   (game.log ||= []).push(['spin', r.key, cause, +game.t.toFixed(1)]);
   const k = cause === 'spud' ? .82 : .6;
-  r.spin = cause === 'spud' ? .4 : .85; r.safe = r.isBot ? 3 : 14; r.yawKick += (Math.random() < .5 ? -1 : 1) * (cause === 'spud' ? 1.6 : 6.6); r.vx *= k; r.vz *= k; r.slideTime = r.drift = r.tier = 0;
+  r.spin = cause === 'spud' ? .4 : .85; r.yawKick = 0; r.safe = r.isBot ? 3 : 14; twirl(r, cause === 'spud' ? .55 : .85); r.vx *= k; r.vz *= k; r.slideTime = r.drift = r.tier = 0;
   if (r.buns) { sparks(r.x, r.y + 1, r.z, r.buns * 2, '#ffb0d8', 7); r.buns = Math.max(0, r.buns - 3); }
   if (r.isPlayer) { SND.spin(); shake(.35); flash({ pint: 'Slipped on the black stuff!', meg: 'Hit by Roaring Meg!', rocket: 'Rocketed!', spud: 'Spudded!' }[cause] || 'Spun out!', 1.6); }
   return true;
@@ -711,7 +722,8 @@ function pose(r, dt) {
   r.driftYaw += (-(r.drift || r.look * .6) * (.36 + .12 * Math.max(0, r.steerAxis * r.drift)) - r.driftYaw) * Math.min(1, dt * 8);
   const hop = r.hop > 0 ? Math.sin(r.hop / .22 * Math.PI) * .28 : 0, roll = r.trick ? Math.min(1, r.trick / .42) : 0;
   r.step *= Math.exp(-dt * 9);      // a step in the road (between the bridge's two decks, say) is drawn as a glide
-  g.position.set(r.x, r.y + hop + clamp(r.step, -1.5, 1.5), r.z); g.rotation.order = 'YXZ'; g.rotation.y = r.heading + r.driftYaw; m.body.rotation.y = 0;
+  g.position.set(r.x, r.y + hop + clamp(r.step, -1.5, 1.5), r.z); g.rotation.order = 'YXZ'; g.rotation.y = r.heading + r.driftYaw;
+  if (r.twirl) { const q = r.twirl; q.t += dt; const k = Math.min(1, q.t / q.secs); g.rotation.y += q.dir * Math.PI * 2 * (1 - (1 - k) ** 2.2); if (k >= 1) r.twirl = null; } m.body.rotation.y = 0;
   g.rotation.z = roll ? r.trickDir * Math.PI * 2 * (roll * roll * (3 - 2 * roll)) : 0; if (roll) g.position.y += Math.sin(roll * Math.PI) * .8;
   const pitchT = r.air ? clamp(-r.vy * .03, -.25, .3) : -Math.atan(slopeAhead(r));
   g.rotation.x += (pitchT - g.rotation.x) * Math.min(1, dt * 10);
@@ -908,9 +920,10 @@ function raceAgain() {
 // ---------- input ----------
 const keys = {};
 const hasKeys = () => matchMedia('(hover:hover) and (pointer:fine)').matches;
-function hintControls() { if (hasKeys()) announce('Hold ↑ to go', '↓ in a corner to drift · E: power-up · F: spud'); else announce('Hold Go', 'Press it on 1 for a flying start'); }
+function hintControls() { if (hasKeys()) announce('← → to steer', 'Hold through a bend to slide · Space to throw'); else announce('Left thumb, right thumb', 'Hold through a bend to slide, let go to boost'); }
 addEventListener('keydown', (e) => {
   keys[e.code] = true;
+  if (e.code === 'Space' && !e.repeat) input.act = true;
   if (e.code === 'KeyF' && !e.repeat) input.fire = true;
   if ((e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) input.use = true;
   if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Space'].includes(e.code)) e.preventDefault();
@@ -927,11 +940,12 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; touches.clear(); });
 const pad = $('pad'), touches = new Map();
-const zones = [['L', 'zl'], ['R', 'zr'], ['B', 'zb'], ['G', 'zg'], ['F', 'zf'], ['U', 'zu']];
-function zoneAt(x, y) {
+const zones = [['L', 'zl'], ['R', 'zr'], ['X', 'zx']];
+function zoneAt(x, y, steering) {
   // whichever button is nearest the finger, so gaps between buttons still count
-  let best = 'B', bd = 1e9;
+  let best = 'L', bd = 1e9;
   for (const [z, id] of zones) {
+    if (steering && z === 'X') continue;
     const r = $(id).getBoundingClientRect();
     const dx = Math.max(r.left - x, 0, x - r.right), dy = Math.max(r.top - y, 0, y - r.bottom), d = dx * dx + dy * dy;
     if (d < bd) { bd = d; best = z; }
@@ -941,7 +955,8 @@ function zoneAt(x, y) {
 pad.addEventListener('pointerdown', (e) => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (_) { } press(e); });
 pad.addEventListener('pointermove', (e) => { if (touches.has(e.pointerId)) press(e); });
 // a shot goes off as the finger arrives on the button, so a quick tap between frames still counts
-function press(e) { const z = zoneAt(e.clientX, e.clientY); const was = touches.get(e.pointerId); if (z === 'F' && was !== 'F') input.fire = true; if (z === 'U' && was !== 'U') input.use = true; touches.set(e.pointerId, z); }
+// A thumb that starts on the steering stays on the steering, so sliding across from left to right never throws anything
+function press(e) { const was = touches.get(e.pointerId); if (was === 'X') return; const z = zoneAt(e.clientX, e.clientY, !!was); if (z === 'X') input.act = true; if (z !== was) { touches.delete(e.pointerId); touches.set(e.pointerId, z); } }
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, (e) => touches.delete(e.pointerId));
 pad.addEventListener('contextmenu', (e) => e.preventDefault());
 // iPhones ignore the page's no-zoom setting, and a zoomed page is very hard to get back from, so stop the gestures themselves:
@@ -954,14 +969,15 @@ document.addEventListener('touchend', (e) => {
 }, { passive: false });
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
 for (const ev of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
-function readInput() {
-  const z = [...touches.values()];
-  input.left = keys.ArrowLeft || keys.KeyA || z.includes('L');
-  input.right = keys.ArrowRight || keys.KeyD || z.includes('R');
-  input.brake = keys.ArrowDown || keys.KeyS || keys.Space || z.includes('B') || (z.includes('L') && z.includes('R'));
-  input.gas = keys.ArrowUp || keys.KeyW || z.includes('G');
-  $('zg').classList.toggle('on', !!input.gas); $('zf').classList.toggle('on', z.includes('F') || !!keys.KeyF); $('zu').classList.toggle('on', z.includes('U') || !!keys.KeyE);
-  $('zl').classList.toggle('on', !!input.left); $('zr').classList.toggle('on', !!input.right); $('zb').classList.toggle('on', !!input.brake);
+function readInput(dt) {
+  const z = [...touches.values()], both = z.includes('L') && z.includes('R'), newest = z.filter(q => q !== 'X').pop();
+  input.both = both ? (input.both || 0) + dt : 0; const stop = input.both > .2;      // both thumbs down is the brake; for a moment as you swap over, the newest wins
+  input.left = keys.ArrowLeft || keys.KeyA || (newest === 'L' && !stop);
+  input.right = keys.ArrowRight || keys.KeyD || (newest === 'R' && !stop);
+  input.brake = keys.ArrowDown || keys.KeyS || stop;
+  input.gas = keys.ArrowUp || keys.KeyW || keys.Space || !!z.length || input.left || input.right;      // only for the flying start
+  $('zx').classList.toggle('on', z.includes('X') || !!keys.Space);
+  $('zl').classList.toggle('on', !!input.left || stop); $('zr').classList.toggle('on', !!input.right || stop);
 }
 
 // ---------- screens ----------
@@ -996,8 +1012,8 @@ function updateHud(force) {
   // which side you're touching, and how hard
   const edge = r.wall > 0 && r.speed > 2 ? r.wallSide : 0; if (hudCache.edge !== edge) { hudCache.edge = edge; $('edgel').classList.toggle('on', edge < 0); $('edger').classList.toggle('on', edge > 0); }
   $('rainfx').classList.toggle('on', r.rain > 0);
-  if (hudCache.spuds !== r.spuds) { hudCache.spuds = r.spuds; $('h-spuds').innerHTML = Array.from({ length: SPUDS }, (_, k) => `<i class="${k < r.spuds ? 'on' : ''}">${ICONS.spud}</i>`).join(''); $('zf').classList.toggle('out', r.spuds <= 0); }
-  $('zu').classList.toggle('ready', !!r.item); $('item').classList.toggle('spent', !canPick(r) && r.lap >= 1 && r.roll <= 0 && !r.item);
+  if (hudCache.spuds !== r.spuds) { hudCache.spuds = r.spuds; $('h-spuds').innerHTML = Array.from({ length: SPUDS }, (_, k) => `<i class="${k < r.spuds ? 'on' : ''}">${ICONS.spud}</i>`).join(''); $('zx').classList.toggle('out', r.spuds <= 0); }
+  $('zx').classList.toggle('ready', !!r.item);
   drawMap();
 }
 
@@ -1192,7 +1208,7 @@ function followRemote(r) {
     r.x = l.x + l.vx * e; r.y = l.y; r.z = l.z + l.vz * e; r.heading = l.h; r.vx = l.vx; r.vz = l.vz;
   }
   const l = s[s.length - 1];
-  r.lap = l.lap; r.idx = l.idx; r.bk = l.bk; r.spin = l.sp ? .1 : 0; r.boost = l.b ? .12 : 0; r.drift = l.d || 0; r.tier = l.tr || 0; r.air = !!l.ar;
+  r.lap = l.lap; r.idx = l.idx; r.bk = l.bk; if (l.sp && r.spin <= 0) twirl(r, .7); r.spin = l.sp ? .1 : 0; r.boost = l.b ? .12 : 0; r.drift = l.d || 0; r.tier = l.tr || 0; r.air = !!l.ar;
   r.speed = Math.hypot(r.vx, r.vz); r.vl = 0; setLatLon(r);
 }
 function onlineFx(m) {
@@ -1250,7 +1266,7 @@ const menuFocus = new THREE.Vector3();
 function step(dt) {
   if (game.mode === 'menu' || game.mode === 'lobby') { const t = performance.now() / 1000; menuCamera(dt); world.update(dt, t); moods.update(dt, camera, menuFocus, renderer.getPixelRatio()); band?.update(t, dt); SND.bandTick(0, false); return; }
   if (game.mode === 'loading' || game.mode === 'paused') return;
-  readInput();
+  readInput(dt);
   const p = game.player;
   if (game.online) onlineClock();
   else if (game.mode === 'countdown') {
@@ -1262,9 +1278,10 @@ function step(dt) {
   if (!game.online && (game.mode === 'race' || game.mode === 'finished')) game.t += dt;
   for (const r of game.racers) {
     if (r.remote) continue;
-    if (r.isPlayer && !game.auto && !r.finished && r.rocket <= 0) { r.in.steer = (input.right ? 1 : 0) - (input.left ? 1 : 0); r.in.brake = !!input.brake; r.in.gas = !!input.gas; }
+    if (r.isPlayer && !game.auto && !r.finished && r.rocket <= 0) { r.in.steer = (input.right ? 1 : 0) - (input.left ? 1 : 0); r.in.brake = !!input.brake; r.in.gas = !input.brake; }      // the car goes by itself
     else aiDrive(r, dt);
   }
+  if (input.act) { input.act = false; if (p?.item || p?.roll > 0) input.use = p.roll <= 0; else input.fire = true; }      // one button: your power-up if you have one, or else a spud
   if (input.fire) { input.fire = false; if (p && !p.finished) fireSpud(p); }
   if (input.use) { input.use = false; if (p && !p.finished && !spendItem(p) && game.mode === 'race' && game.kind !== 'trial') SND.empty(); }
   for (const r of game.racers) if (!r.remote) updateDraft(r, dt);
