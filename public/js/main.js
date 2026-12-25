@@ -37,8 +37,15 @@ const game = {
 };
 const LEVELS = ['Wee dander', 'Go on then', 'Wile fast'];                  // easy, medium, hard
 const POINTS = [10, 8, 6, 5, 4, 3];
-// how the computer drivers are set for each level: pace, spread between them, how much they ease off in front and push on behind
-const RIVALS = [{ pace: .83, spread: .035, ease: .22, push: .13 }, { pace: .92, spread: .035, ease: .17, push: .16 }, { pace: .995, spread: .03, ease: .12, push: .16 }];
+// how the computer drivers are set for each level. pace and spread: top speed. corner: how much quicker they take bends than plain braking would
+// (a good drift is worth about 1.12). spots: where each one tries to be, in metres ahead of the people playing, so there's always somebody
+// to pass and somebody on your tail. ease, push: how hard they try to get there. home: how far those spots drop back over the last lap
+const RIVALS = [
+  { pace: .9, spread: .04, corner: 1.02, spots: [12, 2, -8, -18, -28], ease: .26, push: .12, home: 24 },
+  { pace: .97, spread: .03, corner: 1.1, spots: [22, 11, 1, -9, -18], ease: .27, push: .14, home: 20 },
+  { pace: 1.01, spread: .025, corner: 1.15, spots: [36, 25, 14, 4, -8], ease: .24, push: .18, home: 10 },
+];
+const ITEM_GAP = 9;      // seconds before a car can pick up another power-up
 const input = { left: false, right: false, brake: false, gas: false, fire: false, use: false };
 const VMAX = {}, VMAXL = {};
 
@@ -86,7 +93,7 @@ function makeRacer(key, isPlayer, slot) {
     lap: 0, half: true, steerAxis: 0, in: { steer: 0, brake: false, gas: false }, spuds: SPUDS, spudWait: 0, spudSafe: 0, slideTime: 0, sliding: 0,
     boost: 0, rocket: 0, pastie: 0, rain: 0, shield: 0, spin: 0, safe: 0, knock: 0, roll: 0, rollItem: null, item: null,
     finished: false, finishTime: 0, lapTimes: [], lapStart: 0, wrong: 0, stuck: 0,
-    skill: 1, draft: 0, drift: 0, driftYaw: 0, hop: 0, tier: 0, buns: 0, wall: 0, wallSide: 0, wasBrake: false, airT: 0, trick: 0, trickDir: 1, step: 0, itemWait: 0, seed: slot * 2.3 + 1, avoid: 0, lastPad: -1, squash: 0, skidAcc: 0, wheelSpin: 0,
+    skill: 1, hold: 1, look: 0, draft: 0, drift: 0, driftYaw: 0, hop: 0, tier: 0, buns: 0, wall: 0, wallSide: 0, wasBrake: false, airT: 0, trick: 0, trickDir: 1, step: 0, itemWait: 0, seed: slot * 2.3 + 1, avoid: 0, lastPad: -1, squash: 0, skidAcc: 0, wheelSpin: 0,
     takeLower: Math.random() < .5,
   };
   placeOnGrid(r, slot);
@@ -154,6 +161,7 @@ function slopeAhead(r) {
   return (YP[a] - YP[b]) / (4 * SPACING) * (Math.sin(r.heading) * T[g].x + Math.cos(r.heading) * T[g].z);
 }
 const massOf = (r) => r.spec.mass * (r.pastie > 0 ? 2.5 : 1) * (r.rocket > 0 ? 4 : 1);
+const canPick = (r) => !r.item && r.roll <= 0 && !r.finished && r.lap >= 1 && game.t - (r.itemAt ?? -99) > ITEM_GAP;
 
 // ---------- driving ----------
 const TIERS = [.8, 1.7, 2.7], TIER_BOOST = [0, .5, .9, 1.4], TIER_COL = ['#d8d8d8', '#58c8ff', '#ffa02e', '#ff5ad0'], MAX_BUNS = 10;
@@ -186,7 +194,7 @@ function drive(r, dt) {
   let top = spec.top * r.skill * (r.topFactor || 1) * (1 + r.buns * .004);
   if (r.rain > 0) top *= .8;
   if (r.draft > .6) top *= 1.05;                      // tucked in behind another car
-  if (r.boost > 0) top *= r.shamrock > 0 ? 1.17 : 1.1;
+  if (r.boost > 0) top *= r.shamrock > 0 ? 1.24 : 1.14;
   if (r.rocket > 0) top *= 1.6;
 
   if (!racing) { vf = 0; vl = 0; }
@@ -195,13 +203,13 @@ function drive(r, dt) {
     else if (brake && !D) vf -= Math.min(vf > 0 ? vf : 0, BRAKING * dt);
     else if (!r.in.gas && !D) vf -= Math.sign(vf) * Math.min(Math.abs(vf), (2.5 + Math.abs(vf) * .12) * dt);      // off the pedal: roll to a stop
     else if (vf < top * (D ? .88 : 1)) vf += spec.accel * (r.pull || 1) * (r.draft > .6 ? 1.25 : 1) * Math.max(.12, 1 - vf / top) * 1.25 * dt;
-    if ((r.boost > 0 || r.rocket > 0) && (!brake || D) && !spun) vf += (r.rocket > 0 ? 36 : 8) * dt;
+    if ((r.boost > 0 || r.rocket > 0) && (!brake || D) && !spun) vf += (r.rocket > 0 ? 36 : 13) * dt;
     if (vf > top) vf -= (vf - top) * 1.6 * dt;
     const was = vf;
     vf -= G * slopeAhead(r) * .5 * dt;                 // uphill slows you, downhill speeds you up
     if (!r.in.gas && was >= 0 && vf < 0) vf = 0;        // don't roll backwards down a hill
     // tyres: lateral sliding is scrubbed off, but only as fast as the grip allows
-    const mu = spec.mu * ground * (D ? 1.32 : 1) * (r.knock > 0 ? .5 : 1) * (r.pastie > 0 ? 1.3 : 1) * (r.rain > 0 ? .75 : 1) * (spun ? .25 : 1) * (r.wall > 0 ? .5 : 1);
+    const mu = spec.mu * r.hold * ground * (D ? 1.32 : 1) * (r.knock > 0 ? .5 : 1) * (r.pastie > 0 ? 1.3 : 1) * (r.rain > 0 ? .75 : 1) * (spun ? .25 : 1) * (r.wall > 0 ? .5 : 1);
     vl += clamp(-vl * Math.min(1, 18 * dt), -mu * dt, mu * dt);
     if (Math.abs(vl) > .5) vf -= Math.abs(vl) * (D ? .5 : 1.1) * dt;
   }
@@ -210,7 +218,7 @@ function drive(r, dt) {
   // steering turns the car; it can't turn much faster than its tyres can follow, though a drift lets the tail swing out a bit more
   const sp = Math.max(0, vf), g0 = gi(r), th0 = Math.atan2(T[g0].x, T[g0].z);
   // how far you turn the wheel is how much of that you ask for, so a tap is a small correction at any speed
-  const most = Math.min(turnRate(spec, sp, !!D), spec.mu * ground * (r.pastie > 0 ? 1.3 : 1) * (D ? 1.42 : LOCK) / Math.max(1, sp));
+  const most = Math.min(turnRate(spec, sp, !!D), spec.mu * r.hold * ground * (r.pastie > 0 ? 1.3 : 1) * (D ? 1.42 : LOCK) / Math.max(1, sp));
   let wT = -(D ? D * .62 + r.steerAxis * .46 : r.steerAxis) * most;
   // against a wall: the nose is led round to run along it, through the steering, so it's a turn and not a jolt. Steering away always wins
   if (r.wall > 0 && !spun) {
@@ -387,20 +395,22 @@ function aiDrive(r, dt) {
   const want = Math.atan2(tx - r.x, tz - r.z);
   r.in.steer = clamp(-angDiff(want, r.heading) * 3.4 - r.w * .25, -1, 1);
   const kk = clamp(mine + 3, 0, LO.M - 1);
-  const v = (r.bk >= 0 || (lowerRoad && mine > -30) ? VMAXL[r.key][kk] : VMAX[r.key][wrapI(r.idx + 3)]) * Math.min(1.05, r.skill * (r.topFactor || 1));
+  const v = (r.bk >= 0 || (lowerRoad && mine > -30) ? VMAXL[r.key][kk] : VMAX[r.key][wrapI(r.idx + 3)]) * (r.isBot ? Math.sqrt(r.hold) * Math.min(1.02, r.skill * (r.topFactor || 1) + .03) : 1);
   r.in.brake = r.speed > v + 1.2 && r.rocket <= 0; r.in.gas = true;
   if (r.isPlayer) return;
   // keep the race close: ease off when well in front of the people playing, push on when well behind
   const people = game.racers.filter(o => !o.isBot && !o.finished);
   if (people.length) {
-    const q = RIVALS[game.level], gap = (progress(r) - people.reduce((t, o) => t + progress(o), 0) / people.length) * SPACING + r.place * 7;
-    r.topFactor = 1 - clamp((gap - 12) / 90, 0, 1) * q.ease + clamp((-gap - 18) / 90, 0, 1) * q.push;
-    r.pull = 1 + clamp((-gap - 18) / 90, 0, 1) * .3;
+    const q = RIVALS[game.level], them = people.reduce((t, o) => t + progress(o), 0) / people.length, late = clamp(them / N - LAPS, 0, 1);
+    const gap = (progress(r) - them) * SPACING - q.spots[r.place] + late * q.home + Math.sin(game.t * .23 + r.seed * 2) * 9;      // they come and go a bit, so places keep changing
+    const back = clamp((-gap - 4) / 60, 0, 1);
+    r.topFactor = 1 - clamp((gap - 4) / 70, 0, 1) * q.ease + back * q.push; r.pull = 1 + back * .35; r.hold = (q.corner * (1 + back * .06)) ** 2;
   }
+  r.look = Math.abs(r.w) * r.speed > 12 && !r.air && r.spin <= 0 ? -Math.sign(r.w) : 0;      // sliding round the bends, as you do
   if (game.mode !== 'race' && game.mode !== 'finished') return;
   aiItem(r, dt);
   // now and then, a spud for whoever's in front (never at you on the easy level)
-  if (r.spuds > 0 && r.spudWait <= 0 && r.lap >= 1 && Math.random() < dt * [.02, .04, .08][game.level]) { const o = spudTarget(r); if (o && (o.isBot || (game.level > 0 && Math.random() < .5))) fireSpud(r); }
+  if (r.spuds > 0 && r.spudWait <= 0 && r.lap >= 1 && Math.random() < dt * [.04, .1, .16][game.level]) { const o = spudTarget(r); if (o && (o.isBot || (game.level > 0 && Math.random() < .5))) fireSpud(r); }
 }
 // when a computer driver uses what it's holding: a boost on a straight, a spill with someone behind, the cannon with someone to hit
 function aiItem(r, dt) {
@@ -410,7 +420,7 @@ function aiItem(r, dt) {
   let go = late;
   if (r.item === 'shamrock') go ||= r.bk < 0 && VMAX[r.key][wrapI(r.idx + 6)] > 24 && VMAX[r.key][wrapI(r.idx + 16)] > 22;
   else if (r.item === 'pint') go ||= game.racers.some(o => { const d = (progress(r) - progress(o)) * SPACING; return o !== r && d > 5 && d < 28; });
-  else { const rk = ranked(), o = rk[rk.indexOf(r) - 1]; if (o && !o.isBot && game.t - (game.megAt ?? -99) < 25) return; go = !!o || late; if (go && o && !o.isBot) game.megAt = game.t; }      // not at the same person again and again
+  else { const rk = ranked(), o = rk[rk.indexOf(r) - 1]; if (o && !o.isBot && game.t - (game.megAt ?? -99) < [40, 16, 10][game.level]) return; go = !!o || late; if (go && o && !o.isBot) game.megAt = game.t; }      // not at the same person again and again
   if (go) spendItem(r);
 }
 // slipstream: sit close behind another car and it pulls you along
@@ -462,7 +472,7 @@ function updateBuns(dt) {
   if (bunMesh) bunMesh.instanceMatrix.needsUpdate = true;
 }
 function updateBoxes(dt) {
-  const me = game.player, spent = me.itemLap === me.lap || !!me.item;   // had yours this lap, or still holding one: hide the rest
+  const me = game.player, spent = !canPick(me) && me.lap >= 1;   // holding one, or only just had one: hide the rest
   for (const b of game.boxes) {
     if (!b.active) { b.t -= dt; if (b.t <= 0) b.active = true; }
     b.mesh.visible = b.active && !spent;
@@ -470,15 +480,15 @@ function updateBoxes(dt) {
     if (!b.active) continue;
     if (game.online) {
       b.pending = (b.pending || 0) - dt;
-      for (const r of game.racers) if (!r.remote && b.pending <= 0 && !r.finished && r.lap >= 1 && r.itemLap !== r.lap && !r.item && r.roll <= 0 && Math.abs(r.y + 1 - b.y) < 1.8 && Math.hypot(r.x - b.x, r.z - b.z) < 1.6 + r.hw) {
+      for (const r of game.racers) if (!r.remote && b.pending <= 0 && canPick(r) && Math.abs(r.y + 1 - b.y) < 1.8 && Math.hypot(r.x - b.x, r.z - b.z) < 1.6 + r.hw) {
         b.pending = .8; NET.send({ t: 'box', b: game.boxes.indexOf(b), id: r.netId });
       }
       continue;
     }
     for (const r of game.racers) {
       if (Math.abs(r.y + 1 - b.y) > 1.8 || Math.hypot(r.x - b.x, r.z - b.z) > 1.6 + r.hw) continue;
-      if (r.itemLap === r.lap || r.item || r.roll > 0 || r.finished || r.lap < 1) continue;   // one power-up a lap
-      b.active = false; b.t = 3; r.itemLap = r.lap;
+      if (!canPick(r)) continue;
+      b.active = false; b.t = 3; r.itemAt = game.t;
       sparks(b.x, b.y, b.z, 14, '#f2c230', 6);
       {
         const rk = ranked(), frac = rk.indexOf(r) / Math.max(1, rk.length - 1);
@@ -495,7 +505,7 @@ function updateItems(dt) {
       r.roll -= dt;
       if (r.isPlayer) { r.rollShow = (r.rollShow || 0) - dt; if (r.rollShow <= 0) { r.rollShow = .08; showItemIcon(ITEM_KEYS[Math.floor(Math.random() * ITEM_KEYS.length)], true); SND.rollTick(); } }
       if (r.roll <= 0) {
-        r.item = r.rollItem; r.rollItem = null; r.itemWait = .5 + Math.random() * 2.5;
+        r.item = r.rollItem; r.rollItem = null; r.itemWait = .4 + Math.random() * 1.8;
         if (r.isPlayer) { showItemIcon(r.item, false); announce(ITEMS[r.item].name, ITEMS[r.item].what); SND.itemReady(); if (r.finished) spendItem(r); }
       }
     }
@@ -615,7 +625,7 @@ function updateSpuds(dt) {
         const [ax, az, bx, bz] = capsule(r), ux = bx - ax, uz = bz - az, f = clamp(((s.x - ax) * ux + (s.z - az) * uz) / (ux * ux + uz * uz), 0, 1);
         if (Math.hypot(s.x - ax - ux * f, s.z - az - uz * f) > r.hw + .5) continue;
         if (r.remote) { if (!s.seen) { s.seen = true; sparks(s.x, s.y, s.z, 6, '#e6cf96', 4); } continue; }      // their phone decides
-        if (r.spudSafe <= 0 && spinOut(r, 'spud')) r.spudSafe = 6;
+        if (r.spudSafe <= 0 && spinOut(r, 'spud')) r.spudSafe = 4;
         if (game.online) NET.send({ t: 'fx', k: 'spudHit', id: s.id });
         endSpud(s); break;
       }
@@ -647,7 +657,7 @@ function spinOut(r, cause) {
   if (r.shield > 0) { r.shield = 0; if (r.isPlayer) { SND.shieldPop(); flash('Shield saved you!', 1.2); } return false; }
   (game.log ||= []).push(['spin', r.key, cause, +game.t.toFixed(1)]);
   const k = cause === 'spud' ? .82 : .6;
-  r.spin = cause === 'spud' ? .4 : .85; r.safe = r.isBot ? 5 : 20; r.yawKick += (Math.random() < .5 ? -1 : 1) * (cause === 'spud' ? 1.6 : 6.6); r.vx *= k; r.vz *= k; r.slideTime = r.drift = r.tier = 0;
+  r.spin = cause === 'spud' ? .4 : .85; r.safe = r.isBot ? 3 : 14; r.yawKick += (Math.random() < .5 ? -1 : 1) * (cause === 'spud' ? 1.6 : 6.6); r.vx *= k; r.vz *= k; r.slideTime = r.drift = r.tier = 0;
   if (r.buns) { sparks(r.x, r.y + 1, r.z, r.buns * 2, '#ffb0d8', 7); r.buns = Math.max(0, r.buns - 3); }
   if (r.isPlayer) { SND.spin(); shake(.35); flash({ pint: 'Slipped on the black stuff!', meg: 'Hit by Roaring Meg!', rocket: 'Rocketed!', spud: 'Spudded!' }[cause] || 'Spun out!', 1.6); }
   return true;
@@ -697,7 +707,7 @@ function fireCannon() {
 function pose(r, dt) {
   const m = r.model, g = m.group;
   // in a drift the car points into the corner, further than it's really going; a trick rolls it right over
-  r.driftYaw += (-(r.drift || 0) * (.36 + .12 * Math.max(0, r.steerAxis * r.drift)) - r.driftYaw) * Math.min(1, dt * 8);
+  r.driftYaw += (-(r.drift || r.look * .6) * (.36 + .12 * Math.max(0, r.steerAxis * r.drift)) - r.driftYaw) * Math.min(1, dt * 8);
   const hop = r.hop > 0 ? Math.sin(r.hop / .22 * Math.PI) * .28 : 0, roll = r.trick ? Math.min(1, r.trick / .42) : 0;
   r.step *= Math.exp(-dt * 9);      // a step in the road (between the bridge's two decks, say) is drawn as a glide
   g.position.set(r.x, r.y + hop + clamp(r.step, -1.5, 1.5), r.z); g.rotation.order = 'YXZ'; g.rotation.y = r.heading + r.driftYaw; m.body.rotation.y = 0;
@@ -719,9 +729,9 @@ function pose(r, dt) {
   // a car right behind you would fill the screen, so it isn't drawn when the camera is on top of it
   if (!r.isPlayer && (!r.remote || r.isBot || r.snaps.length)) g.visible = camera.position.distanceTo(g.position) > 4.8;
   if (r.tag) { const d = camera.position.distanceTo(g.position); r.tag.visible = d > 11 && d < 48 && !r.finished; }   // no giant name tags right in your face
-  if ((r.drift || r.sliding > .4) && !r.air) { r.skidAcc += r.speed * dt; if (r.skidAcc > 1) { r.skidAcc = 0; skidMark(r); } }
+  if ((r.drift || r.look || r.sliding > .4) && !r.air) { r.skidAcc += r.speed * dt; if (r.skidAcc > 1) { r.skidAcc = 0; skidMark(r); } }
   const fxx = Math.sin(r.heading + r.driftYaw), fzz = Math.cos(r.heading + r.driftYaw), bk = m.length * .45;
-  if ((r.drift || r.spin > 0) && r.speed > 6 && !r.air && Math.random() < dt * 50) dust(r, Math.random() < .5 ? 1 : -1);
+  if ((r.drift || r.look || r.spin > 0) && r.speed > 6 && !r.air && Math.random() < dt * 50) dust(r, Math.random() < .5 ? 1 : -1);
   else if (track.surf[gi(r)] === 'sand' && r.speed > 8 && !r.air && Math.random() < dt * 26) dust(r, Math.random() < .5 ? 1 : -1, .9);
   if (r.drift && !r.air && r.tier) for (const s of [-1, 1]) if (Math.random() < dt * 90) sparks(r.x - fxx * bk - fzz * s * r.hw, r.y + .15, r.z - fzz * bk + fxx * s * r.hw, 1, TIER_COL[r.tier], 3, r.vx * .55, r.vz * .55);
   if (r.wall > 0 && r.speed > 5 && Math.random() < dt * 70) { const g1 = gi(r); sparks(r.x + R[g1].x * r.wallSide * r.hw + fxx * rnd(m.length), r.y + .45, r.z + R[g1].z * r.wallSide * r.hw + fzz * rnd(m.length), 1, '#ffc65a', 3, r.vx * .6, r.vz * .6); }
@@ -753,9 +763,9 @@ function followCamera(dt, snap) {
   if (cam.shake > .004) { cam.shake *= Math.exp(-dt * 8); const q = performance.now() / 1000; camera.position.x += Math.sin(q * 71) * cam.shake; camera.position.y += Math.sin(q * 83 + 1) * cam.shake; }
   const look = r.finished ? 0 : 8; camera.lookAt(cam.at.x + fx * look, cam.at.y + 1.35, cam.at.z + fz * look);
   cam.lean += ((calm.matches || r.finished ? 0 : (r.w * .012 * pace)) - cam.lean) * ease(5); camera.rotateZ(cam.lean);
-  cam.fovKick += ((calm.matches ? .4 : 1) * (pace * pace * 8 + (r.rocket > 0 ? 16 : r.boost > 0 ? 4 : r.draft > .6 ? 2 : 0)) - cam.fovKick) * ease(5);
+  cam.fovKick += ((calm.matches ? .4 : 1) * (pace * pace * 11 + (r.rocket > 0 ? 16 : r.boost > 0 ? 7 : r.draft > .6 ? 2 : 0)) - cam.fovKick) * ease(5);
   camera.fov = baseFov() + cam.fovKick; camera.updateProjectionMatrix();
-  const rush = calm.matches || r.finished ? 0 : clamp((pace - .8) * .8, 0, .2) + cam.wide * .2; post.rush = rush; streaks.set(rush * 1.15, dt, camera.aspect);
+  const rush = calm.matches || r.finished ? 0 : clamp((pace - .74) * 1, 0, .26) + cam.wide * .32; post.rush = rush; streaks.set(rush * 1.15, dt, camera.aspect);
 }
 function menuCamera(dt) {
   game.menuT += dt * .05;
@@ -986,7 +996,7 @@ function updateHud(force) {
   const edge = r.wall > 0 && r.speed > 2 ? r.wallSide : 0; if (hudCache.edge !== edge) { hudCache.edge = edge; $('edgel').classList.toggle('on', edge < 0); $('edger').classList.toggle('on', edge > 0); }
   $('rainfx').classList.toggle('on', r.rain > 0);
   if (hudCache.spuds !== r.spuds) { hudCache.spuds = r.spuds; $('h-spuds').innerHTML = Array.from({ length: SPUDS }, (_, k) => `<i class="${k < r.spuds ? 'on' : ''}">${ICONS.spud}</i>`).join(''); $('zf').classList.toggle('out', r.spuds <= 0); }
-  $('zu').classList.toggle('ready', !!r.item); $('item').classList.toggle('spent', r.itemLap === r.lap && r.roll <= 0 && !r.item);
+  $('zu').classList.toggle('ready', !!r.item); $('item').classList.toggle('spent', !canPick(r) && r.lap >= 1 && r.roll <= 0 && !r.item);
   drawMap();
 }
 
@@ -1090,7 +1100,7 @@ function connectRoom() {
     start: (m) => { if (m.grid.some(g => g.id === game.myId)) startOnlineRace(m); else { lobby.phase = 'countdown'; drawLobby(); } },
     s: (m) => { const r = remotes.get(m.id); if (!r) return; r.snaps.push(m); if (r.snaps.length > 40) r.snaps.shift(); },
     box: (m) => { const b = game.boxes[m.b]; if (!b) return; b.active = false; b.t = Math.max(.2, (m.until - NET.serverNow()) / 1000); sparks(b.x, b.y, b.z, 14, '#f2c230', 6); },
-    item: (m) => { const r = byId(m.id); if (!r || !game.online || r.remote) return; r.itemLap = r.lap; r.roll = .9; r.rollItem = m.item; if (r.isPlayer) SND.itemGet(); },
+    item: (m) => { const r = byId(m.id); if (!r || !game.online || r.remote) return; r.itemAt = game.t; r.roll = .9; r.rollItem = m.item; if (r.isPlayer) SND.itemGet(); },
     fx: (m) => onlineFx(m),
     left: (m) => { const r = remotes.get(m.id); if (r) { scene.remove(r.model.group); remotes.delete(m.id); game.racers = game.racers.filter(x => x !== r); } },
     results: (m) => onlineResults(m),
@@ -1162,7 +1172,7 @@ function sendState(dt) {
   const r = game.player; if (!r) return;
   game.sendAcc += dt; if (game.sendAcc < 1 / 12) return; game.sendAcc = 0;
   const f = (v) => Math.round(v * 100) / 100;
-  const state = (r) => ({ x: f(r.x), y: f(r.y), z: f(r.z), h: f(r.heading), vx: f(r.vx), vz: f(r.vz), lap: r.lap, idx: r.idx, bk: r.bk, sp: r.spin > 0 ? 1 : 0, b: r.boost > 0 ? 1 : 0, d: r.drift, tr: r.tier, ar: r.air ? 1 : 0, p: progress(r), fin: r.finished ? 1 : 0 });
+  const state = (r) => ({ x: f(r.x), y: f(r.y), z: f(r.z), h: f(r.heading), vx: f(r.vx), vz: f(r.vz), lap: r.lap, idx: r.idx, bk: r.bk, sp: r.spin > 0 ? 1 : 0, b: r.boost > 0 ? 1 : 0, d: r.drift || r.look, tr: r.tier, ar: r.air ? 1 : 0, p: progress(r), fin: r.finished ? 1 : 0 });
   NET.send({ t: 's', rt: f(game.t), ...state(r) });
   if (game.hostId === game.myId) { const l = game.racers.filter(q => q.isBot && !q.remote).map(q => ({ id: q.netId, ...state(q) })); if (l.length) NET.send({ t: 'bs', rt: f(game.t), l }); }
 }
