@@ -234,10 +234,13 @@ function drive(r, dt) {
     const s = r.wallSide, into = (fx * R[g0].x + fz * R[g0].z) * s, back = fx * T[g0].x + fz * T[g0].z < -.2;
     if (into > -.03) { const lead = clamp(angDiff(back ? th0 + Math.PI : th0, r.heading) * 5, -2.2, 2.2); if (Math.abs(wT) < Math.abs(lead) || wT * lead < 0) wT = lead; }
   }
-  if (spun) wT = clamp(angDiff(th0, r.heading) * 7, -7, 7);      // spinning: come round to face up the road
-  if (r.air) wT *= .35;
+  if (spun) {      // spinning: come round to face up the road, and don't stop until you do
+    const off = angDiff(th0, r.heading); wT = clamp(off * 7, -7, 7);
+    if (racing && Math.abs(off) > .2) r.spin = Math.max(r.spin, .05);
+  }
+  if (r.air && !spun) wT *= .35;
   if (!racing) wT = 0;
-  r.w += (wT - r.w) * Math.min(1, dt * (r.air ? 2 : r.isPlayer ? 15 : 22));
+  r.w += (wT - r.w) * Math.min(1, dt * (spun ? 22 : r.air ? 2 : r.isPlayer ? 15 : 22));
   r.heading += (r.w + r.yawKick) * dt;
   r.yawKick *= Math.exp(-dt * 7);
   r.vx = fx * vf + rx * vl; r.vz = fz * vf + rz * vl;
