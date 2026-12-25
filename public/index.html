@@ -201,30 +201,25 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 </div>
 
 <style>
-:root{--padh:min(30vh,190px)}
-#pad{position:fixed;left:0;right:0;bottom:0;height:calc(var(--padh) + var(--sab));display:grid;grid-template-columns:25fr 25fr 23fr 27fr;grid-template-rows:minmax(0,1fr) minmax(0,1.15fr);gap:8px;padding:0 calc(8px + var(--sar)) calc(8px + var(--sab)) calc(8px + var(--sal));touch-action:none}
-#pad div{min-height:0;border-radius:20px;background:rgba(19,41,61,.28);border:3px solid rgba(247,241,225,.35);display:flex;align-items:center;justify-content:center;font-family:Bungee,Impact,sans-serif;font-size:20px;color:rgba(247,241,225,.85);text-shadow:0 2px 0 rgba(0,0,0,.4);transition:background .08s}
-#pad div.on{background:rgba(242,194,48,.55);border-color:var(--gold);color:#fff}
-#zl{grid-area:1/1/3/2}#zr{grid-area:1/2/3/3}#zu{grid-area:1/3}#zf{grid-area:1/4}#zb{grid-area:2/3}#zg{grid-area:2/4}
-#pad #zb{font-size:14px}#pad #zg{font-size:28px;border-color:rgba(127,224,160,.7)}
-#pad #zf{gap:0;font-size:12px;flex-direction:column;line-height:1.1}#pad #zf.out{opacity:.5}
-#pad.trial #zf,#pad.trial #zu{visibility:hidden}
-#item{width:100%;height:100%;display:grid;place-items:center}#pad #item svg{width:auto;height:min(46px,80%)}
-#item:empty::after{content:'Power-up';font:900 11px Nunito,sans-serif;opacity:.75;text-shadow:none}#item.spent:empty::after{content:'Next lap'}
-#pad #zu.ready{background:rgba(29,83,160,.85);border-color:var(--gold);animation:ready 1s ease-in-out infinite}
-@keyframes ready{50%{box-shadow:0 0 0 5px rgba(242,194,48,.45)}}
-#h-spuds{display:flex;gap:2px}#h-spuds i{width:26px;height:26px;opacity:.25}#h-spuds i.on{opacity:1}#pad #h-spuds svg{width:26px;height:26px;display:block}
-#pad svg{width:46px;height:46px}
-@media (hover:hover) and (pointer:fine){:root{--padh:110px}#pad div{opacity:.75}}
-@media (orientation:landscape) and (max-height:600px){:root{--padh:48vh}#pad{grid-template-columns:16fr 16fr 36fr 14fr 18fr;background:none}#zu{grid-area:1/4}#zf{grid-area:1/5}#zb{grid-area:2/4}#zg{grid-area:2/5}#pad div{background:rgba(19,41,61,.2)}#speed{bottom:calc(10px + var(--sab))}}
+:root{--padh:min(24vh,160px)}
+#pad{position:fixed;left:0;right:0;bottom:0;height:62%;display:grid;grid-template-columns:37fr 26fr 37fr;grid-template-rows:minmax(0,1fr) var(--padh);gap:10px;padding:0 calc(10px + var(--sar)) calc(10px + var(--sab)) calc(10px + var(--sal));touch-action:none}
+#pad>div{min-height:0;border-radius:24px;background:rgba(19,41,61,.3);border:3px solid rgba(247,241,225,.4);display:flex;align-items:center;justify-content:center;color:rgba(247,241,225,.9);transition:background .08s}
+#pad>div.on{background:rgba(242,194,48,.55);border-color:var(--gold);color:#fff}
+#zl{grid-area:2/1}#zx{grid-area:2/2;flex-direction:column}#zr{grid-area:2/3}
+#pad #zl svg,#pad #zr svg{width:min(84px,60%);height:auto;max-height:80%}
+#pad #zx{border-radius:999px;align-self:center;justify-self:center;width:min(100%,104px);aspect-ratio:1;background:rgba(19,41,61,.55)}#pad #zx.out:not(.ready){opacity:.45}
+#pad #zx.ready{background:rgba(29,83,160,.9);border-color:var(--gold);animation:ready 1s ease-in-out infinite}
+#pad.trial #zx{visibility:hidden}
+@keyframes ready{50%{box-shadow:0 0 0 6px rgba(242,194,48,.5)}}
+#item{display:grid;place-items:center}#item:empty{display:none}#item svg{width:56px;height:56px;display:block}#item:not(:empty)+#h-spuds{display:none}
+#h-spuds{display:flex;gap:0}#h-spuds i{width:32px;height:32px;opacity:.25}#h-spuds i.on{opacity:1}#h-spuds svg{width:32px;height:32px;display:block}
+@media (hover:hover) and (pointer:fine){:root{--padh:104px}#pad>div{opacity:.75}}
+@media (orientation:landscape) and (max-height:600px){:root{--padh:38vh}#pad{height:78%;grid-template-columns:24fr 38fr 14fr 24fr}#pad>div{background:rgba(19,41,61,.22)}#zr{grid-area:2/4}#zx{grid-area:2/3}#pad #zx{align-self:end;width:min(100%,96px)}#speed{bottom:calc(10px + var(--sab))}}
 </style>
 <div id="pad" hidden>
   <div id="zl" aria-label="Steer left"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M15 4 6 12l9 8z"/></svg></div>
   <div id="zr" aria-label="Steer right"><svg viewBox="0 0 24 24" fill="currentColor"><path d="m9 4 9 8-9 8z"/></svg></div>
-  <div id="zu" aria-label="Use your power-up"><span id="item"></span></div>
-  <div id="zf" aria-label="Fire a spud">Spud<span id="h-spuds"></span></div>
-  <div id="zb" aria-label="Brake, or drift while turning">Drift</div>
-  <div id="zg" aria-label="Accelerate">Go</div>
+  <div id="zx" aria-label="Throw a spud, or use your power-up"><span id="item"></span><span id="h-spuds"></span></div>
 </div>
 
 <style>
@@ -273,8 +268,10 @@ button.cta:active{transform:translateY(4px);box-shadow:0 2px 0 var(--red)}
 <div id="helpsheet" class="sheet retro" hidden>
   <div class="panel">
     <h2>How to play</h2>
-    <p>Hold Go to drive, but ease off or tap Drift to brake before a tight bend, or you'll run wide. Hold Drift while turning to slide round it. Let go for a small boost: blue, orange, then pink sparks</p>
-    <p>Tap Drift in mid-air for a trick and a boost when you land. Press Go as the 1 shows for a flying start. Wee buns add top speed: carry up to ten</p>
+    <p>The car goes by itself. Press left or right to steer</p>
+    <p>Keep holding to slide round a bend. Let go to boost</p>
+    <p>Round button: throw what you've got</p>
+    <p>For show-offs: tap in mid-air for a trick, press as the 1 shows for a flying start, press both sides to brake, and pick up wee buns to go faster</p>
     <ul id="spud-help"></ul>
     <ul id="items-help"></ul>
     <p>Hold one power-up at a time and use it when you like. Mind the marching band, and the sheep</p>
