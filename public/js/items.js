@@ -31,14 +31,10 @@ export const ICONS = {
 };
 
 // the boxes themselves: a spinning crate in the game's colours with a gold question mark
+let boxParts = null;      // every box shares one shape and one picture
 export function makeBoxMesh() {
-  const t = textTex('?', 128, 128, '#1d3557', '#f2c230', '900 104px Bungee, Impact, sans-serif');
-  const g = new THREE.Group();
-  const cube = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5), new THREE.MeshLambertMaterial({ map: t, emissive: '#1a2a40', transparent: true, opacity: .93 }));
-  g.add(cube);
-  const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.56, 1.56, 1.56)), new THREE.LineBasicMaterial({ color: '#f2c230' }));
-  g.add(edge);
-  return g;
+  boxParts ||= [new THREE.BoxGeometry(1.5, 1.5, 1.5), new THREE.MeshLambertMaterial({ map: textTex('?', 128, 128, '#1d3557', '#f2c230', '900 104px Bungee, Impact, sans-serif'), emissive: '#1a2a40', transparent: true, opacity: .93 }), new THREE.EdgesGeometry(new THREE.BoxGeometry(1.56, 1.56, 1.56)), new THREE.LineBasicMaterial({ color: '#f2c230' })];
+  const g = new THREE.Group(); g.add(new THREE.Mesh(boxParts[0], boxParts[1]), new THREE.LineSegments(boxParts[2], boxParts[3])); return g;
 }
 
 // a spilt pint: dark puddle with a creamy rim and the tipped-over glass

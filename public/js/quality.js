@@ -2,6 +2,7 @@
 const LEVELS = [
   { dpr: 2, shadows: 2048, post: true }, { dpr: 1.5, shadows: 1024, post: true }, { dpr: 1.5, shadows: 1024 }, { dpr: 1.25, shadows: 0 }, { dpr: 1, shadows: 0 }, { dpr: .75, shadows: 0 },
 ];
+import { U } from './look.js';
 const SLOW = 1 / 45, WINDOW = 90;      // under 45 frames a second for a while: too much
 
 export function makeQuality(renderer, sun, store, onChange) {
@@ -11,6 +12,7 @@ export function makeQuality(renderer, sun, store, onChange) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
     if (sun.castShadow !== q.shadows > 0) sun.castShadow = q.shadows > 0;
     if (q.shadows && sun.shadow.mapSize.x !== q.shadows) { sun.shadow.mapSize.set(q.shadows, q.shadows); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    U.uLite.value = q.post ? 0 : 1;      // no fine surface detail
     onChange();
   }
   apply();

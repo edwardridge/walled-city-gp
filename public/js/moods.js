@@ -2,23 +2,25 @@
 // the weather and who has their lamps lit. Purely visual: every mood drives the same.
 import * as THREE from '../lib/three.module.min.js';
 import { SCALE } from './track.js';
+import { U } from './look.js';
+import { glowTex } from './kit.js';
 
 export const MOODS = {
   day: {
     name: "Summer's day", top: '#2f7fd0', mid: '#93cbf0', bot: '#e6f3f2', fog: ['#cfe6f2', 220, 1500],
-    sun: ['#fff0d0', 2.9, [-300, 420, 250]], hemi: ['#cfe6ff', '#7f9a62', 1.35], cloud: ['#ffffff', '#c9d7e0'], hills: '#6d8f72', water: '#1f7fb0', lit: 0, lamps: .1, dark: false, sunGlow: 1, glow: .4, tint: [1.02, 1.01, .97],
+    sun: ['#ffedc8', 2.75, [-300, 420, 250]], hemi: ['#cfe6ff', '#7f9a62', 1.15], cloud: ['#ffffff', '#c9d7e0'], hills: '#6d8f72', water: '#1f7fb0', lit: 0, lamps: .1, dark: false, sunGlow: 1, glow: .4, clouds: .47, wet: 0, haze: .45, rays: .35, tint: [1.02, 1.01, .97],
   },
   sunset: {
     name: 'Sunset', top: '#3c4d98', mid: '#ef8f6a', bot: '#ffd08a', fog: ['#eebb9c', 260, 1500],
-    sun: ['#ffb978', 3, [-420, 190, 160]], hemi: ['#d9cfe8', '#6f6a63', 1.35], cloud: ['#ffc2a0', '#a05a62'], hills: '#7d6478', water: '#4a5f8e', lit: .45, lamps: .9, dark: false, sunGlow: 1.5, glow: .6, tint: [1, 1, 1],
+    sun: ['#ffb978', 3, [-420, 190, 160]], hemi: ['#d9cfe8', '#6f6a63', 1.35], cloud: ['#ffc2a0', '#a05a62'], hills: '#7d6478', water: '#4a5f8e', lit: .45, lamps: .9, dark: false, sunGlow: 1.1, glow: .5, clouds: .5, wet: .12, haze: 1, rays: 1, tint: [1, 1, 1],
   },
   halloween: {
     name: 'Halloween night', top: '#050817', mid: '#241c4d', bot: '#c2552a', fog: ['#2a2145', 90, 950],
-    sun: ['#93a8ff', 1.25, [260, 420, 200]], hemi: ['#6f7bd0', '#3a2d4c', 1.15], cloud: ['#4a4470', '#17142c'], hills: '#1c1a38', water: '#1b2c58', lit: 1, lamps: 2, dark: true, sunGlow: 0, glow: .95, tint: [.98, .98, 1.08], fireworks: true, pumpkins: true, stars: true,
+    sun: ['#93a8ff', 1.25, [260, 420, 200]], hemi: ['#6f7bd0', '#3a2d4c', 1.15], cloud: ['#4a4470', '#17142c'], hills: '#1c1a38', water: '#1b2c58', lit: 1, lamps: 2, dark: true, sunGlow: 0, glow: .95, clouds: .42, wet: 1, haze: .15, rays: 0, tint: [.98, .98, 1.08], fireworks: true, pumpkins: true, stars: true,
   },
   christmas: {
     name: 'Christmas Eve', top: '#27457c', mid: '#86a5d2', bot: '#f6d9d2', fog: ['#b9c9e2', 90, 900],
-    sun: ['#ffe2cf', 1.5, [-380, 260, 260]], hemi: ['#cfe0ff', '#8f9cc0', 1.5], cloud: ['#dfe8f6', '#7f93b8'], hills: '#dbe6f5', water: '#35608f', lit: .9, lamps: 1.6, dark: true, sunGlow: .7, glow: .6, tint: [1, 1, 1.05], snow: true,
+    sun: ['#ffe2cf', 1.5, [-380, 260, 260]], hemi: ['#cfe0ff', '#8f9cc0', 1.5], cloud: ['#dfe8f6', '#7f93b8'], hills: '#dbe6f5', water: '#35608f', lit: .9, lamps: 1.6, dark: true, sunGlow: .7, glow: .6, clouds: .52, wet: .35, haze: .6, rays: .5, tint: [1, 1, 1.05], snow: true,
   },
 };
 export const MOOD_KEYS = Object.keys(MOODS);
@@ -51,7 +53,7 @@ export function buildMoods(scene, world, boom) {
   const SHELL = 90, shells = [], cols = ['#ff5b4b', '#ffd84a', '#5ec8ff', '#ff8ad1', '#8dff7a', '#ffffff', '#ff9a2e'];
   for (let k = 0; k < 5; k++) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SHELL * 3), 3));
-    const p = new THREE.Points(g, new THREE.PointsMaterial({ size: 4.5, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ size: 9, map: glowTex(), transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
     p.frustumCulled = false; p.visible = false; world.group.add(p); shells.push({ p, vel: new Float32Array(SHELL * 3), life: 0, wait: k * .9 });
   }
   function launch(s, cam) {
@@ -73,7 +75,7 @@ export function buildMoods(scene, world, boom) {
       fogScene.fog.color.set(mood.fog[0]); fogScene.fog.near = mood.fog[1] * SCALE; fogScene.fog.far = mood.fog[2] * SCALE;
       sun.color.set(mood.sun[0]); sun.intensity = mood.sun[1]; sunDir.set(...mood.sun[2]).normalize();
       hemi.color.set(mood.hemi[0]); hemi.groundColor.set(mood.hemi[1]); hemi.intensity = mood.hemi[2];
-      world.clouds.color.set(mood.cloud[0]); world.clouds.emissive.set(mood.cloud[1]); world.hills.color.set(mood.hills); world.water.color.set(mood.water); world.water.sky.set(mood.mid).lerp(new THREE.Color(mood.top), .25);
+      world.clouds.color.set(mood.cloud[0]); world.clouds.emissive.set(mood.cloud[1]); world.clouds.amount.value = mood.clouds; U.uSnow.value = mood.snow ? 1 : 0; U.uWet.value = mood.wet; U.uHaze.value = mood.haze; world.hills.color.set(mood.hills); world.water.color.set(mood.water); world.water.sky.set(mood.mid).lerp(new THREE.Color(mood.top), .25);
       world.light.dir.value.copy(sunDir); world.light.col.value.set(mood.sun[0]); world.light.glow.value = mood.sunGlow;
       world.houses.emissiveIntensity = mood.lit; world.lamps.emissiveIntensity = mood.lamps;
       for (const o of world.nightOnly) o.visible = !!mood.dark;

@@ -108,15 +108,15 @@ export const DERRY = {
 
   // Ebrington: barrack blocks and the clock tower round the square
   {
-    const brick = mat('#a8674c'), win = new THREE.MeshLambertMaterial({ color: '#c47a5a', map: tex.facade });
+    const brick = mat('#a8674c'), red = new THREE.Color('#c4785a'), bays = [];
     const blocks = [[105, -98, 60, 12, 0], [175, -30, 52, 12, Math.PI / 2], [150, -88, 26, 12, -0.5]];
     for (const [x, z, l, d, ry] of blocks) {
       const y = track.groundHeight(x, z), g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
-      g.add(box(l, 9, d, win, 0, 4.5, 0));
-      const r = new THREE.Mesh(roofGeometry(), slate); r.scale.set(l + .6, 4, d + .6); r.position.y = 9; g.add(r);
+      const n = Math.round(l / 9), w = l / n; for (let k = 0; k < n; k++) { const a = (k + .5) * w - l / 2; bays.push({ x: x + a * Math.cos(ry), z: z - a * Math.sin(ry), y, yaw: ry, w, d, h: 9, c: red, st: 1, flush: true }); }      // a row of brick bays
       if (x === 105) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(16, 1.6), new THREE.MeshLambertMaterial({ map: textTex('WALLED CITY BREWERY', 1024, 102, '#1b1b1b', '#e8c66a', '700 70px Georgia, serif') })); sg.position.set(0, 3.6, d / 2 + .06); g.add(sg); }
       scene.add(g); keepClear.push([x, z, l / 2 + 4]);
     }
+    ctx.houses(bays, ['#5b6575']);
     const y = track.groundHeight(105, -98);
     const t = new THREE.Group(); t.position.set(105, y, -96);
     t.add(box(6, 20, 6, brick, 0, 10, 0));

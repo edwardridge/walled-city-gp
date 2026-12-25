@@ -1,6 +1,7 @@
 // Everything drawn on top of the world to make it feel fast: glow round bright things, blur at the edges of the screen
 // at speed, streaks of wind, and the smoke, dust and sparks that come off the cars.
 import * as THREE from '../lib/three.module.min.js';
+import { FILM } from './look.js';
 
 const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quadScene = new THREE.Scene();
 const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -14,21 +15,22 @@ export function makePost(renderer) {
   const U = (o) => Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value }]));
   const bright = pass(U({ t: main.texture, px: new THREE.Vector2(), cut: .9 }), `uniform sampler2D t; uniform vec2 px; uniform float cut; varying vec2 vUv; void main(){ vec3 c = vec3(0.); for (int i = 0; i < 4; i++) { vec3 s = min(texture2D(t, vUv + px * vec2(float(i / 2) * 2. - 1., float(i - i / 2 * 2) * 2. - 1.)).rgb, vec3(6.)); float l = max(s.r, max(s.g, s.b)); c += s * smoothstep(cut, cut + .6, l); } gl_FragColor = vec4(c * .25, 1.); }`);
   const blur = pass(U({ t: null, d: new THREE.Vector2() }), 'uniform sampler2D t; uniform vec2 d; varying vec2 vUv; void main(){ vec3 c = texture2D(t, vUv).rgb * .227; c += (texture2D(t, vUv + d * 1.385).rgb + texture2D(t, vUv - d * 1.385).rgb) * .316; c += (texture2D(t, vUv + d * 3.23).rgb + texture2D(t, vUv - d * 3.23).rgb) * .0703; gl_FragColor = vec4(c, 1.); }');
-  const mix = pass(U({ t: main.texture, g1: b.texture, g2: d.texture, glow: .7, rush: 0, asp: 1, tint: new THREE.Vector3(1, 1, 1) }), `uniform sampler2D t, g1, g2; uniform float glow, rush, asp; uniform vec3 tint; varying vec2 vUv;
+  const mix = pass(U({ t: main.texture, g1: b.texture, g2: d.texture, glow: .7, rush: 0, asp: 1, sun: new THREE.Vector3(), tint: new THREE.Vector3(1, 1, 1) }), `uniform sampler2D t, g1, g2; uniform float glow, rush, asp; uniform vec3 tint, sun; varying vec2 vUv;
+    ${FILM}
     void main(){ vec2 v = vUv - vec2(.5, .47); float r = length(v * vec2(min(1., asp), min(1., 1. / asp))); vec3 c;
       float k = rush * smoothstep(.16, .62, r);
       if (k > .001) { c = vec3(0.); for (int i = 0; i < 7; i++) c += texture2D(t, vUv - v * k * .15 * float(i) / 6.).rgb; c /= 7.; } else c = texture2D(t, vUv).rgb;
       c += (texture2D(g1, vUv).rgb + texture2D(g2, vUv).rgb * .8) * glow;
-      c *= tint; float l = dot(c, vec3(.3, .59, .11)); c = max(vec3(0.), mix(vec3(l), c, 1.14));
-      c = c * (1.04 + c * .02) / (.98 + c * .1);
-      c *= 1. - .34 * smoothstep(.42, .95, r);
+      if (sun.z > .01) { vec2 st = (sun.xy - vUv) * .16, q = vUv; vec3 ray = vec3(0.); float w = 1.; for (int i = 0; i < 5; i++) { q += st; ray += texture2D(g1, clamp(q, 0., 1.)).rgb * w; w *= .8; } c += ray * sun.z * .12; }      // beams of light round whatever stands in front of the sun
+      c = film(c * tint);
+      c *= 1. - .26 * smoothstep(.42, .95, r);
       gl_FragColor = vec4(c, 1.);
       #include <colorspace_fragment>
     }`);
   const run = (m, to) => { quad.material = m; renderer.setRenderTarget(to); renderer.render(quadScene, quadCam); };
   const size = new THREE.Vector2();
   return {
-    on: true, rush: 0, glow: .55, tint: mix.uniforms.tint.value,
+    on: true, rush: 0, glow: .55, tint: mix.uniforms.tint.value, sun: mix.uniforms.sun.value,
     resize() {
       renderer.getDrawingBufferSize(size); const w = Math.max(2, size.x), h = Math.max(2, size.y); main.setSize(w, h);
       const q = (n) => [Math.max(2, Math.ceil(w / n)), Math.max(2, Math.ceil(h / n))]; a.setSize(...q(4)); b.setSize(...q(4)); c.setSize(...q(12)); d.setSize(...q(12)); mix.uniforms.asp.value = w / h; bright.uniforms.px.value.set(1 / w, 1 / h);
