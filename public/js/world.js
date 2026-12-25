@@ -7,6 +7,7 @@ import { CAUSEWAY } from './scene-causeway.js';
 import { DOCKS } from './scene-docks.js';
 import { INISHOWEN } from './scene-inishowen.js';
 import { smooth } from './tracks.js';
+import { SCALE } from './track.js';
 
 const SCENES = { derry: DERRY, causeway: CAUSEWAY, docks: DOCKS, inishowen: INISHOWEN };
 // the sun and the sky's own light outlive any one track
@@ -16,10 +17,13 @@ const TREES = {      // [leaf colours, shape]: 0 round, 1 pine, 2 low gorse in f
 };
 let tex = null;
 
-export function buildWorld(stage, track) {
+// Everything is built at drawing size and grown by SCALE at the end. Things you race right beside (barriers, people, grass) are
+// drawn smaller first, by k, so they end up the right size next to a car.
+export function buildWorld(stage, raceTrack) {
+  const track = raceTrack.base, k1 = 1.12 / SCALE;
   const { N, P, T, R, W, Z, Y, bridge, surf, edge: edges, def } = track, recipe = SCENES[def.scenery];
   tex ||= makeTextures();
-  const scene = new THREE.Group(); stage.add(scene, hemi, sun, sun.target);
+  const scene = new THREE.Group(), outer = new THREE.Group(); stage.add(outer, hemi, sun, sun.target);
   const animated = [], snowy = [], nightOnly = [];      // snowy: things that change colour when it snows
   const R1 = rng(7), [CX, CZ] = def.center;
   const clock = { value: 0 }, light = { dir: { value: new THREE.Vector3(0, 1, 0) }, col: { value: new THREE.Color('#fff') }, glow: { value: 1 } };
@@ -126,7 +130,7 @@ export function buildWorld(stage, track) {
         vec2 n = vec2(wv(q, vec2(.8, .6), .55, 1.3) + .7 * wv(q, vec2(-.5, .9), 1.1, 1.9) + .5 * wv(q, vec2(.95, -.3), 2.3, 2.6), wv(q, vec2(-.6, .8), .5, 1.1) + .7 * wv(q, vec2(.9, .45), 1.25, 2.1) + .5 * wv(q, vec2(.2, 1.), 2.1, 2.4));
         vec3 nn = normalize(vec3(n.x * .09 * calm, 1., n.y * .09 * calm));
         float fr = .06 + .8 * pow(1. - max(0., dot(e, nn)), 4.);
-        vec2 u = (p - box.xy) / box.z; float h = u.x > 0. && u.x < 1. && u.y > 0. && u.y < 1. ? (texture2D(dm, u).r * 255. - 128.) / 24. : -5.;
+        vec2 u = (p / ${SCALE.toFixed(2)} - box.xy) / box.z; float h = u.x > 0. && u.x < 1. && u.y > 0. && u.y < 1. ? (texture2D(dm, u).r * 255. - 128.) / 24. : -5.;
         float shallow = smoothstep(-3.6, -.4, h);
         vec3 c = mix(deep * .8, deep * 1.25 + vec3(.05, .16, .13), shallow);
         c *= .92 + .16 * smoothstep(.4, 1.6, n.x + n.y);
@@ -268,11 +272,11 @@ export function buildWorld(stage, track) {
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(deckPos, 3)); dg.computeVertexNormals();
     scene.add(new THREE.Mesh(dg, mat('#8b8f94', { side: THREE.DoubleSide })));
     // posts
-    const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(.18, 1.2, .18), mat('#e8edf0'), posts.length);
+    const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(.14, 1.2, .14), mat('#e8edf0'), posts.length);
     posts.forEach((p, k) => { o.position.set(p.x, p.y + .6, p.z); o.updateMatrix(); pm.setMatrixAt(k, o.matrix); });
     scene.add(pm, rails.mesh());
     // red and white race barriers round the open squares
-    const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(2.05, .9, .35), mat('#ffffff'), barriers.length);
+    const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(2.05, .9 * k1, .35 * k1).translate(0, -.13, 0), mat('#ffffff'), barriers.length);
     const red = new THREE.Color('#d8342c'), white = new THREE.Color('#f5f5f5');
     barriers.forEach(({ i, s }, k) => {
       const o2 = W[i] / 2 + .6;
@@ -294,13 +298,13 @@ export function buildWorld(stage, track) {
     // dry stone walls: lumpy, mossy and never quite straight
     const rockGeo = new THREE.BoxGeometry(2.3, 1.05, .6, 3, 2, 1); { const p = rockGeo.attributes.position; for (let i = 0; i < p.count; i++) { const a = p.getX(i) * 7.1 + p.getY(i) * 13.7 + p.getZ(i) * 3.3; p.setXYZ(i, p.getX(i), p.getY(i) + Math.sin(a) * .09, p.getZ(i) + Math.cos(a * 1.7) * .08); } }
     const stones = ['#9a978c', '#87857b', '#a8a598', '#7c8069'].map(c => new THREE.Color(c)), snowStone = new THREE.Color('#dfe6f0');
-    const sw = line(walls, rockGeo.toNonIndexed(), new THREE.MeshLambertMaterial({ map: tex.stones }), .55, .42, (i, s, k) => { o.scale.y = .85 + .3 * Math.abs(Math.sin(k * 5.3)); return stones[(k * 7) % 4]; });
+    const sw = line(walls, rockGeo.toNonIndexed(), new THREE.MeshLambertMaterial({ map: tex.stones }), .55, .42, (i, s, k) => { o.scale.z = k1; o.scale.y = .7 + .2 * Math.abs(Math.sin(k * 5.3)); return stones[(k * 7) % 4]; });
     if (sw) { sw.geometry.computeVertexNormals(); snowy.push((on) => { walls.forEach((_, k) => sw.setColorAt(k, on ? snowStone : stones[(k * 7) % 4])); sw.instanceColor.needsUpdate = true; }); }
-    const jg = new THREE.CylinderGeometry(.16, .42, 1.05, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 1); jg.scale(6.6, 1, 1.1);
+    const jg = new THREE.CylinderGeometry(.16, .42, 1.05, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 1); jg.scale(6.6, k1, 1.1 * k1); jg.translate(0, -.12, 0);
     { const p = jg.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, Math.sign(p.getX(i)) * Math.min(2, Math.abs(p.getX(i)) * 9)); }
     const jc = ['#d8342c', '#eceae2', '#e8e5da', '#f2c230'].map(c => new THREE.Color(c));
     line(jerseys, jg.toNonIndexed(), mat('#ffffff', { flatShading: true }), .55, .5, (i) => jc[(i >> 1) % 6 === 0 ? 3 : (i >> 1) % 2 ? 1 : 2]);
-    line(bales, new THREE.CylinderGeometry(.72, .72, 1.9, 12).rotateZ(Math.PI / 2), new THREE.MeshLambertMaterial({ map: tex.straw }), .85, .55, (i, s, k) => { o.scale.setScalar(.92 + .16 * Math.abs(Math.sin(k * 3.1))); return null; });
+    line(bales, new THREE.CylinderGeometry(.72, .72, 1.9, 12).rotateZ(Math.PI / 2), new THREE.MeshLambertMaterial({ map: tex.straw }), .85, .55, (i, s, k) => { o.position.y -= .12; o.scale.setScalar(.72 + .12 * Math.abs(Math.sin(k * 3.1))); return null; });
     // lamp posts, each with a pool of light on the road for after dark
     const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex(), color: '#ffb861', transparent: true, opacity: .5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), lamps.length);
     pool.renderOrder = 2; pool.visible = false; nightOnly.push(pool);
@@ -419,7 +423,7 @@ export function buildWorld(stage, track) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(v.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
       const sway = (m) => { m.onBeforeCompile = (sh) => { sh.uniforms.wt = clock; sh.vertexShader = 'uniform float wt;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.x += position.y * .22 * sin(wt * 2.2 + instanceMatrix[3].x * .3 + instanceMatrix[3].z * .2);'); }; return m; };
       const grass = new THREE.InstancedMesh(g, sway(new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide })), spots.length), o = new THREE.Object3D();
-      spots.forEach(([x, y, z, col, r], k) => { o.position.set(x, y, z); o.rotation.y = r * 6; o.scale.setScalar(.7 + r * .9); o.updateMatrix(); grass.setMatrixAt(k, o.matrix); grass.setColorAt(k, col); });
+      spots.forEach(([x, y, z, col, r], k) => { o.position.set(x, y, z); o.rotation.y = r * 6; o.scale.setScalar((.7 + r * .9) * k1); o.updateMatrix(); grass.setMatrixAt(k, o.matrix); grass.setColorAt(k, col); });
       const fl = spots.filter((_, k) => k % 5 === 0), fc = (recipe.flowers || ['#ffffff', '#ffd84a', '#f7f2ff', '#e98ac0']).map(q => new THREE.Color(q));
       const flowers = new THREE.InstancedMesh(new THREE.OctahedronGeometry(.13), sway(new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#333333' })), fl.length);
       fl.forEach(([x, y, z, , r], k) => { o.position.set(x + .1, y + .55 + r * .3, z); o.rotation.y = r * 6; o.scale.setScalar(.8 + r); o.updateMatrix(); flowers.setMatrixAt(k, o.matrix); flowers.setColorAt(k, fc[k % fc.length]); });
@@ -448,7 +452,7 @@ export function buildWorld(stage, track) {
       const cols = (l) => l.map(c => new THREE.Color(c)), shirts = cols(['#d8342c', '#f5f5f5', '#f2c230', '#2e8b57', '#1d6fb8', '#e07a3f', '#d88a9b', '#6b2fa0', '#23304a']), skins = cols(['#f0c4a4', '#e8b896', '#c98f68', '#8d5a3b', '#f3cdb2']), trews = cols(['#2b3a55', '#3a3a3a', '#5a6a80', '#6b5846']);
       for (const [g, c] of [[top, shirts], [legs, trews], [head, skins]]) {
         const im = new THREE.InstancedMesh(g, hop(new THREE.MeshLambertMaterial({ color: '#ffffff' })), people.length);
-        people.forEach(([x, y, z, a, s], k) => { o.position.set(x, y, z); o.rotation.y = a; o.scale.setScalar(s); o.updateMatrix(); im.setMatrixAt(k, o.matrix); im.setColorAt(k, c[(k * 7 + (k >> 3)) % c.length]); });
+        people.forEach(([x, y, z, a, s], k) => { o.position.set(x, y, z); o.rotation.y = a; o.scale.setScalar(s * k1); o.updateMatrix(); im.setMatrixAt(k, o.matrix); im.setColorAt(k, c[(k * 7 + (k >> 3)) % c.length]); });
         im.userData.noCast = true; scene.add(im);
       }
     }
@@ -458,7 +462,7 @@ export function buildWorld(stage, track) {
   const padMeshes = [];
   for (const pad of track.pads) {
     const i = pad.i;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 7), new THREE.MeshBasicMaterial({ map: tex.chevron.clone(), transparent: true, opacity: .92 }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(4.4 * k1, 7 * k1), new THREE.MeshBasicMaterial({ map: tex.chevron.clone(), transparent: true, opacity: .92 }));
     m.material.map.wrapT = THREE.RepeatWrapping; m.material.map.repeat.set(1, 1.5);
     m.rotation.order = 'YXZ'; m.rotation.y = Math.atan2(T[i].x, T[i].z); m.rotation.x = -Math.PI / 2;
     m.position.set(P[i].x + R[i].x * pad.lat, Y[i] + .07, P[i].z + R[i].z * pad.lat); m.renderOrder = 2;
@@ -478,31 +482,49 @@ export function buildWorld(stage, track) {
     const rm = new THREE.Mesh(g.toNonIndexed(), new THREE.MeshLambertMaterial({ map: hz, side: THREE.DoubleSide })); rm.geometry.computeVertexNormals(); scene.add(rm);
   }
 
+  // chevron boards round the outside of the tighter bends, so you can see them coming and which way they go
+  {
+    const spots = [], turn = (i) => { const a = T[(i - 3 + N) % N], b = T[(i + 3) % N]; return Math.atan2(a.z * b.x - a.x * b.z, a.x * b.x + a.z * b.z) / 12; };      // + turns left
+    for (let i = 0; i < N; i += 3) {
+      const q = turn(i); if (Math.abs(q) < .021 || bridge[i] || (LO.M && i >= LO.a - 2 && i <= LO.b + 2) || (track.parade && Math.abs(i - track.parade.i) < track.parade.gap + 4)) continue;
+      const s = q > 0 ? 1 : -1, d = W[i] / 2 + 1.5, x = P[i].x + R[i].x * s * d, z = P[i].z + R[i].z * s * d, n = track.near(x, z, 1);
+      if (n && n.d < W[n.i] / 2 + 1) continue; spots.push([x, Y[i] + 1.35, z, Math.atan2(-T[i].x - R[i].x * s * .7, -T[i].z - R[i].z * s * .7), q > 0]);
+    }
+    const face = (left) => canvasTex(64, 64, (g, w, h) => { g.fillStyle = '#16202c'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd21f'; g.beginPath(); for (const [a, b] of [[42, 6], [58, 6], [32, 32], [58, 58], [42, 58], [14, 32]]) g.lineTo(left ? a : w - a, b); g.fill(); });
+    for (const left of [true, false]) {
+      const l = spots.filter(q => q[4] === left); if (!l.length) continue; const o = new THREE.Object3D(), t = face(left);
+      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1.5, 1.2, .1), new THREE.MeshLambertMaterial({ map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: .35 }), l.length), pole = new THREE.InstancedMesh(new THREE.BoxGeometry(.1, 1.6, .08), mat('#565f66'), l.length);
+      l.forEach(([x, y, z, a], k) => { o.position.set(x, y, z); o.rotation.y = a; o.updateMatrix(); im.setMatrixAt(k, o.matrix); o.position.y = y - .85; o.updateMatrix(); pole.setMatrixAt(k, o.matrix); }); scene.add(im, pole);
+    }
+  }
+
   // carved pumpkins along the roadside, for Halloween only
   let pumpkins;
   {
     const spots = [];
     for (let i = 0; i < N; i += 5) { if (bridge[i] || (LO.M && i >= LO.a && i <= LO.b) || !(edges[i] !== 'kerb' || Z[i] === 'walls' || i % 15 === 0)) continue; for (const s of [-1, 1]) spots.push([P[i].x + R[i].x * s * (W[i] / 2 + 1.5), Y[i] + (edges[i] === 'stone' || edges[i] === 'jersey' ? 1.45 : .75), P[i].z + R[i].z * s * (W[i] / 2 + 1.5), Math.atan2(-R[i].x * s, -R[i].z * s)]); }
     const face = canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#7a2c00'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd34d'; for (const x of [16, 40]) { g.beginPath(); g.moveTo(x, 28); g.lineTo(x + 8, 14); g.lineTo(x + 14, 28); g.fill(); } g.beginPath(); g.moveTo(12, 34); g.lineTo(22, 40); g.lineTo(27, 35); g.lineTo(33, 40); g.lineTo(38, 35); g.lineTo(44, 40); g.lineTo(58, 34); g.quadraticCurveTo(36, 62, 12, 34); g.fill(); }, false);
-    const pk = new THREE.InstancedMesh(new THREE.SphereGeometry(.85, 9, 6).rotateY(-Math.PI * .22).scale(1, .82, 1), new THREE.MeshLambertMaterial({ color: '#ff8a1f', emissive: '#ffffff', emissiveMap: face, emissiveIntensity: .9 }), spots.length), o = new THREE.Object3D();
+    const pk = new THREE.InstancedMesh(new THREE.SphereGeometry(.85 * k1, 9, 6).rotateY(-Math.PI * .22).scale(1, .82, 1), new THREE.MeshLambertMaterial({ color: '#ff8a1f', emissive: '#ffffff', emissiveMap: face, emissiveIntensity: .9 }), spots.length), o = new THREE.Object3D();
     spots.forEach(([x, y, z, a], k) => { o.position.set(x, y, z); o.rotation.y = a; o.updateMatrix(); pk.setMatrixAt(k, o.matrix); });
     pk.visible = false; scene.add(pk); pumpkins = pk;
   }
 
   bakeStatic(scene);
+  scene.scale.setScalar(SCALE); outer.add(scene);
+  for (const c of cannons) c.muzzle.multiplyScalar(SCALE);
   scene.traverse((o) => {
     if (!o.isMesh || o === sky || o.userData.noShadow || o.material.transparent || Array.isArray(o.material)) return;
     o.receiveShadow = true; o.castShadow = !o.userData.noCast && o.renderOrder === 0;
   });
 
   return {
-    cannons, sun, hemi, sky: skyMat.uniforms, light, clouds: cloudMat, hills: hillMat, water: { color: waterMat.uniforms.deep.value, sky: waterMat.uniforms.sky.value }, houses: houseMat, lamps: lampMat, nightOnly, pumpkins, group: scene, clock,
+    cannons, sun, hemi, sky: skyMat.uniforms, light, clouds: cloudMat, hills: hillMat, water: { color: waterMat.uniforms.deep.value, sky: waterMat.uniforms.sky.value }, houses: houseMat, lamps: lampMat, nightOnly, pumpkins, group: outer, clock,
     setSnow(on) { for (const f of snowy) f(on); },
     update(dt, t) { clock.value += dt; for (const f of animated) f(dt, t); },
     // take it all down, to make room for another track. The textures every track shares stay
     remove() {
-      scene.removeFromParent(); const keep = new Set(Object.values(tex));
-      scene.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) if (m) { if (m.map && !keep.has(m.map) && m.map !== glowTex()) m.map.dispose(); m.dispose(); } if (o.isInstancedMesh) o.dispose(); }); depthTex.dispose();
+      outer.removeFromParent(); const keep = new Set(Object.values(tex));
+      outer.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) if (m) { if (m.map && !keep.has(m.map) && m.map !== glowTex()) m.map.dispose(); m.dispose(); } if (o.isInstancedMesh) o.dispose(); }); depthTex.dispose();
     },
   };
 }

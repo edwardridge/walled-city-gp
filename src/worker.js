@@ -17,7 +17,7 @@ const MOODS = ['day', 'sunset', 'halloween', 'christmas'];
 const TRACKS = ['derry', 'causeway', 'docks', 'inishowen'];       // each starts out in the mood of the same place in the list
 const DRIVERS = { mercedes: 'Big Frank', daihatsu: 'Wee Una', nissan: 'Shauna', taxi: 'Dessie', poke: 'Concepta', tractor: 'Farmer Hugh' };
 // the fastest-laps board: how many it keeps, and what counts as a believable lap
-const BOARD = 20, LAP_MIN_MS = 15000, LAP_MAX_MS = 300000;
+const BOARD = 20, LAP_MIN_MS = 25000, LAP_MAX_MS = 300000;
 
 // power-ups and how likely each is: [when leading, in the middle, at the back]
 const ITEMS = { shamrock: [3, 3, 4], pint: [4, 2, 1], meg: [1, 3, 3] };
@@ -62,9 +62,9 @@ export class RaceRoom extends DurableObject {
     this.endTimer = null;
   }
 
-  // every track has its own board. Derry's keeps the name it had when it was the only one
+  // every track has its own board. (2: the tracks grew, so times from before don't compare)
   async records(request) {
-    const board = (t) => t === 'derry' ? 'records' : 'records-' + t, asked = new URL(request.url).searchParams.get('track');
+    const board = (t) => 'records2-' + t, asked = new URL(request.url).searchParams.get('track');
     const list = (await this.ctx.storage.get(board(TRACKS.includes(asked) ? asked : 'derry'))) || [];
     if (request.method === 'GET') return Response.json({ records: list });
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });

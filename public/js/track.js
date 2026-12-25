@@ -3,15 +3,34 @@
 import * as THREE from '../lib/three.module.min.js';
 import { TRACKS, smooth, lerp } from './tracks.js';
 
-export const SPACING = 2;
+// The tracks are laid out in tracks.js at drawing size, and so is their scenery. The race is run at SCALE times that, so the
+// same layout has longer straights and bigger bends. Roads grow a bit less (ROAD), so there's room for a line but not to wander.
+export const SCALE = 1.5, ROAD = 1.2;
+const STEP = 2;
+export const SPACING = STEP * SCALE;       // metres between samples in the race
 
+// The race's track, with the drawing-size one it came from as .base (world.js builds from that, then grows what it built)
 export function buildTrack(id) {
+  const b = layOut(id), S = SCALE, up = (l) => l.map(v => v * S), wide = (l) => l.map(q => ({ ...q, lat: q.lat * S }));
+  const { lower: L } = b;
+  return {
+    ...b, base: b, length: b.length * S, P: b.P.map(p => p.clone().multiplyScalar(S)), W: up(b.W), Y: up(b.Y), YP: up(b.YP), K: b.K.map(k => k / S),
+    ramps: b.ramps.map(q => ({ ...q, h: q.h * S })), pads: wide(b.pads), boxes: wide(b.boxes), buns: wide(b.buns),
+    lower: { ...L, offAt: (k) => L.offAt(k) * S, width: L.width * S, lowY: L.lowY * S },
+    center: b.def.center.map(v => v * S), view: b.def.view.map(v => v * S),
+    near: (x, z, reach, from) => { const n = b.near(x / S, z / S, reach, from); return n && { i: n.i, d: n.d * S }; },
+    nearest: (x, z) => b.nearest(x / S, z / S), groundHeight: (x, z) => b.groundHeight(x / S, z / S) * S,
+  };
+}
+
+function layOut(id) {
+  const thin = ROAD / SCALE;
   const def = TRACKS[id], WAYPOINTS = def.waypoints;
   const nW = WAYPOINTS.length;
   const pts = WAYPOINTS.map(w => new THREE.Vector3(w[0], w[2], w[1]));
   const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5);
   const length = curve.getLength();
-  const N = Math.round(length / SPACING);
+  const N = Math.round(length / STEP);
   const P = [], T = [], R = [], W = [], Z = [], Y = [];
   const names = [];
   for (let i = 0; i < N; i++) {
@@ -24,7 +43,7 @@ export function buildTrack(id) {
     P.push(new THREE.Vector3(p.x, p.y, p.z));
     T.push({ x: tx / tl, z: tz / tl });
     R.push({ x: -tz / tl, z: tx / tl });
-    W.push(lerp(WAYPOINTS[i0][3], WAYPOINTS[i1][3], smooth(0, 1, f)));
+    W.push(thin * lerp(WAYPOINTS[i0][3], WAYPOINTS[i1][3], smooth(0, 1, f)));
     Z.push(f < 0.5 ? WAYPOINTS[i0][4] : WAYPOINTS[i1][4]);
     Y.push(p.y);
   }
@@ -43,7 +62,7 @@ export function buildTrack(id) {
     const a = T[(i - 3 + N) % N], b = T[(i + 3) % N];
     let d = Math.atan2(b.x, b.z) - Math.atan2(a.x, a.z);
     while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-    K[i] = Math.abs(d) / (6 * SPACING);
+    K[i] = Math.abs(d) / (6 * STEP);
   }
 
   // kicker ramps: physics heights include them
@@ -52,7 +71,7 @@ export function buildTrack(id) {
   for (const q of ramps) for (let k = 0; k < q.len; k++) YP[(q.i + k) % N] += q.h * (k + 1) / q.len;
 
   // boost pads: [x, z near], lateral offset
-  const pads = def.pads.map(([x, z, lat]) => ({ i: nearest(x, z), lat }));
+  const pads = def.pads.map(([x, z, lat]) => ({ i: nearest(x, z), lat: lat * thin }));
 
   // ---- Craigavon Bridge's lower deck: a second road that splits off before the bridge
   // and rejoins after it. Its samples are appended after the main loop's N samples,
@@ -60,7 +79,7 @@ export function buildTrack(id) {
   let lower = { a: -1e6, b: 0, M: 0, start: N, offAt: () => 0, width: 9, fork: -100, side: -1 };      // tracks with no second road
   if (def.lower) {
   const cb = []; for (let i = Math.floor(N / 3); i < N; i++) if (bridge[i]) cb.push(i);
-  const LOW_Y = 2.0, OFF = 13, FORK = 22, LW = 9, SIDE = -1;   // SIDE -1: the lower road runs on the left, round the outside of the bend
+  const LOW_Y = 2.0, OFF = 13, FORK = 22, LW = 9 * thin, SIDE = -1;   // SIDE -1: the lower road runs on the left, round the outside of the bend
   const a = cb[0] - 40, b = cb[cb.length - 1] + 40, M = b - a + 1;
   const wIn = cb[0] - a, wOut = cb[cb.length - 1] - a;      // where the water starts and ends, in branch samples
   const offAt = (k) => {
@@ -111,7 +130,7 @@ export function buildTrack(id) {
   const parade = def.parade ? { i: nearest(def.parade.x, def.parade.z), gap: 4, kind: def.parade.kind } : null;
 
   // power-up boxes and buns: { g: sample, lat }
-  const boxes = def.boxes.flatMap(([x, z, lats]) => { const g = x === 'lower' ? lower.start + Math.round((M - 1) / 2) : nearest(x, z); return lats.map(lat => ({ g, lat })); });
+  const boxes = def.boxes.flatMap(([x, z, lats]) => { const g = x === 'lower' ? lower.start + Math.round((M - 1) / 2) : nearest(x, z); return lats.map(lat => ({ g, lat: lat * thin })); });
   const buns = [], busy = (i) => [...ramps.map(q => q.i), ...boxes.map(q => q.g)].some(q => Math.abs(((i - q + N * 1.5) % N) - N / 2) < 9);
   for (let n = 0, i = 22; i < N - 20; n++, i += 31) {
     if (busy(i) || busy(i + 8)) continue;
